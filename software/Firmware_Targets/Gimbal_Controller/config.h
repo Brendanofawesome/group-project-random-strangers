@@ -8,16 +8,16 @@ constexpr bool DEBUG = true;
 //Compilation Target
 enum class Axis { Pitch, Yaw };
 
-constexpr Axis TARGET = Axis::Pitch;
+constexpr Axis TARGET = Axis::Yaw;
 constexpr bool IS_PITCH = TARGET == Axis::Pitch;
 constexpr bool IS_YAW = TARGET == Axis::Yaw;
 
 //Static Zero Angle Offsets
 #define YAW_STATIC_OFFSET -0.4308f
 static constexpr int YAW_HOME_SWITCH_PIN = 0;
-#define YAW_SWITCH_ACTIVE 0.59633493f
+static constexpr bool YAW_SWITCH_ACTIVE = 0;
 
-#define PITCH_STATIC_OFFSET 0.0f 
+#define PITCH_STATIC_OFFSET 0.59633493f
 
 // Motor Control Settings
 //#define useTrapezoidalPlanner

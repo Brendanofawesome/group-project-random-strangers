@@ -66,6 +66,21 @@ void setup() {
         delay(500);
     }
 
+    // Initialize I2C communication
+    if (!initialize_i2c()) {
+        if(DEBUG) Serial.println("I2C initialization failed!");
+        getMotor()->disable();
+
+        // Stop here because communication failed
+        while (true) {
+            delay(1000);
+        }
+    }
+    
+
+    if(DEBUG) Serial.println("I2C initialized successfully!");
+
+
     //initialize the selected sensor
     if (IS_YAW) { //yaw controller
         analog_sensor.init(); //yaw uses analog
@@ -106,20 +121,6 @@ void setup() {
         zero_offset += getHomeOffset();
         if(DEBUG) Serial.printf("Home Offset: %.4f, Total Offset: %.4f\n", getHomeOffset(), zero_offset);
     }
-
-
-    // Initialize I2C communication
-    if (!initialize_i2c()) {
-        if(DEBUG) Serial.println("I2C initialization failed!");
-        getMotor()->disable();
-
-        // Stop here because communication failed
-        while (true) {
-            delay(1000);
-        }
-    }
-
-    if(DEBUG) Serial.println("I2C initialized successfully!");
 
     #ifdef doAutoTune
         if(!DEBUG){

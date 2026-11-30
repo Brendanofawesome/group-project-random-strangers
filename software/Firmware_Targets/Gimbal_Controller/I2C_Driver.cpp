@@ -29,12 +29,14 @@ static_assert(sizeof(float) == 4, "Expected 4-byte float");
 
 // Callback: Jetson WRITES to ESP32
 static void receiveEvent(int numBytes) {
+    //Serial.printf("I2C Write Recieved\n");
 
     // Make sure at least one byte was received
     if (numBytes < 1) return;
 
     // First byte is the register address
     uint8_t reg = Wire.read();
+    //Serial.printf("I2C Write for %02x\n", reg);
     numBytes--;
 
     // Store which register Jetson selected
@@ -77,6 +79,7 @@ static void receiveEvent(int numBytes) {
 
 // Callback: Jetson READS from ESP32
 static void requestEvent() {
+    //Serial.printf("I2C Write Recieved for %02x\n", selectedRegister);
 
     // Take a consistent snapshot of the selected register
     portENTER_CRITICAL(&registerMutex);
