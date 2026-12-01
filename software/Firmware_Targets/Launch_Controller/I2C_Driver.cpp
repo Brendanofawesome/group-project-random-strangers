@@ -246,7 +246,7 @@ void requestEvent() {
             return;
 
         default:
-            Wire.write(static_cast<uint8_t>(0));
+            Wire.write(static_cast<uint8_t>(0xFF)); //unknown register
             break;
     }
 }
