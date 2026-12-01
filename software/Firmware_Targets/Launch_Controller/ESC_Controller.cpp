@@ -203,7 +203,7 @@ void ESC_Controller::update_throttle(const uint32_t now) {
         left_ok += left_telemetry.success && left_telemetry.telemetry_type == 1;
         right_ok += right_telemetry.success && right_telemetry.telemetry_type == 1;
 
-        if (DEBUG && now - last_report_ms >= 3000) {
+        if (DEBUG && RPM_DATA && now - last_report_ms >= 3000) {
             last_report_ms = now;
 
             Serial.printf(
@@ -246,7 +246,7 @@ void ESC_Controller::update_throttle(const uint32_t now) {
             if(right_telemetry.success && right_telemetry.telemetry_type == 1) right_esc.throttle_percent = update_rpm_pid(right_rpm_pid, target_rpm, right_esc.rpm, now);
 
             static uint32_t last_pid_report_ms = 0;
-            if (DEBUG && now - last_pid_report_ms >= 100) {
+            if (DEBUG && RPM_DATA && now - last_pid_report_ms >= 100) {
                 last_pid_report_ms = now;
                 Serial.printf("PID target=%.0f rpm=%.0f/%.0f throttle=%.2f/%.2f I=%.2f/%.2f age_ms=%lu/%lu fresh=%u/%u\n",
                     static_cast<double>(target_rpm),
@@ -293,7 +293,7 @@ void ESC_Controller::update_throttle(const uint32_t now) {
 
     if (I2C_Registers.master_error) force_safe_state();
 
-    if (DEBUG && (now / 3000 != previous_send_ms / 3000)) {
+    if (DEBUG && RPM_DATA && (now / 3000 != previous_send_ms / 3000)) {
         Serial.print("throttle % L/R: ");
         Serial.print(left_esc.throttle_percent);
         Serial.print(" / ");
