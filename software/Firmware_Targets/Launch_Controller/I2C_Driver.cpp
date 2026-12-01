@@ -1,13 +1,17 @@
 #include "I2C_Driver.h"
 
 #include <Arduino.h>
-#include <Wire.h>
 
 #include "config.h"
 
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-#include "hal/i2c_ll.h" //Wire Library Bug on this Device
-#pragma message("Using ESP32-C3 Specific Fix for I2C")
+#if defined(CONFIG_IDF_TARGET_ESP32C3) //use the custom hal that fixes repeated stops on the esp32c3
+    #include "..\common\C3I2C\c3_i2c_include_helper.h"
+    #include "hal/i2c_ll.h"
+    #undef Wire
+    #define Wire C3Wire
+    #pragma message("Using ESP32-C3 Specific Fix for I2C")
+#else
+    #include <Wire.h>
 #endif
 
 namespace Launch_Controller {
