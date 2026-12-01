@@ -1,18 +1,20 @@
 
 #pragma once
 
-//Debug Flags
+// Debug Flags
 constexpr bool DEBUG = true;
 //#define doAutoTune //at startup, begin PID tuning loop
 
-//Compilation Target
+// Compilation Target
 enum class Axis { Pitch, Yaw };
 
 constexpr Axis TARGET = Axis::Yaw;
+
+// Target Macros
 constexpr bool IS_PITCH = TARGET == Axis::Pitch;
 constexpr bool IS_YAW = TARGET == Axis::Yaw;
 
-//Static Zero Angle Offsets
+// Static Zero Angle Offsets
 #define YAW_STATIC_OFFSET -0.4308f
 static constexpr int YAW_HOME_SWITCH_PIN = 0;
 static constexpr bool YAW_SWITCH_ACTIVE = 0;

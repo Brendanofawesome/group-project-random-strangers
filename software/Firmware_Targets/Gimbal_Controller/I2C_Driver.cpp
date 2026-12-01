@@ -23,7 +23,6 @@
 static bool ready = 0;
 static float currentAngle = 0.0f;
 static float targetAngle = 0.0f;
-static uint8_t controllerStatus = 0;
 
 // Register currently selected by Jetson
 static uint8_t selectedRegister = I2C_ADDRESS_MAP::READY;
@@ -99,27 +98,35 @@ static void requestEvent() {
 
     portEXIT_CRITICAL(&registerMutex);
 
-    Wire.flush();
-
     // Check which register Jetson selected
     switch (reg) {
 
         case I2C_ADDRESS_MAP::CURRENT_ANGLE:
-
             // Send 4 bytes containing currentAngle
-            Wire.write(
-                (const uint8_t*)&currentAngleSnapshot,
-                sizeof(currentAngleSnapshot)
-            );
+            Wire.write((const uint8_t*)&currentAngleSnapshot, sizeof(currentAngleSnapshot));
+            break;
+        case I2C_ADDRESS_MAP::CURRENT_ANGLE + 1:
+            Wire.write((const uint8_t*)&currentAngleSnapshot + 1, sizeof(currentAngleSnapshot) - 1);
+            break;
+        case I2C_ADDRESS_MAP::CURRENT_ANGLE + 2:
+            Wire.write((const uint8_t*)&currentAngleSnapshot + 2, sizeof(currentAngleSnapshot) - 2);
+            break;
+        case I2C_ADDRESS_MAP::CURRENT_ANGLE + 3:
+            Wire.write((const uint8_t*)&currentAngleSnapshot + 3, sizeof(currentAngleSnapshot) - 3);
             break;
 
         case I2C_ADDRESS_MAP::TARGET_ANGLE:
-
             // Send the stored target angle as 4 bytes
-            Wire.write(
-                (const uint8_t*)&targetAngleSnapshot,
-                sizeof(targetAngleSnapshot)
-            );
+            Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot));
+            break;
+        case I2C_ADDRESS_MAP::TARGET_ANGLE + 1:
+            Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot) - 1);
+            break;
+        case I2C_ADDRESS_MAP::TARGET_ANGLE + 2:
+            Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot) - 2);
+            break;
+        case I2C_ADDRESS_MAP::TARGET_ANGLE + 3:
+            Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot) - 3);
             break;
 
         case I2C_ADDRESS_MAP::READY:
