@@ -6,6 +6,11 @@
 #include <cstring>
 #include <cmath>
 
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+#include "hal/i2c_ll.h" //Wire Library Bug on this Device
+#pragma message("Using ESP32-C3 Specific Fix for I2C")
+#endif
+
 // Implementation of the I2C driver functions
 // Initialize I2C: Configure its device address and register callbacks
 // Receive data: Process register selections and writes from Jetson
@@ -81,6 +86,15 @@ static void receiveEvent(int numBytes) {
 static void requestEvent() {
     //Serial.printf("I2C Write Recieved for %02x\n", selectedRegister);
 
+    #if defined(CONFIG_IDF_TARGET_ESP32C3)
+        // Wire uses hardware I2C controller 0 on ESP32-C3.
+        i2c_dev_t* hw = I2C_LL_GET_HW(0);
+
+        // Discard any previous reply before preparing this reply.
+        i2c_ll_slave_disable_tx_it(hw);
+        i2c_ll_txfifo_rst(hw);
+    #endif
+
     // Take a consistent snapshot of the selected register
     portENTER_CRITICAL(&registerMutex);
     float currentAngleSnapshot = currentAngle;
@@ -90,6 +104,8 @@ static void requestEvent() {
     uint8_t reg = selectedRegister;
 
     portEXIT_CRITICAL(&registerMutex);
+
+    Wire.flush();
 
     // Check which register Jetson selected
     switch (reg) {
