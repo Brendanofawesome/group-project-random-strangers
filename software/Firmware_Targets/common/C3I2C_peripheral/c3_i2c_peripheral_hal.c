@@ -1,5 +1,6 @@
 // Local fork of Arduino-ESP32 3.3.12; modified 2026-11-30.
-// Public symbols are prefixed c3local_; C3 RX is dispatched before repeated-start TX.
+// Public symbols are prefixed c3local_; C3 RX precedes TX; fresh reads reset pending TX data.
+// Experimental short-read recovery extension; requires validation on hardware.
 // Copyright 2015-2021 Espressif Systems (Shanghai) PTE LTD
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -18,6 +19,9 @@
 #include "esp_arduino_version.h"
 #if !CONFIG_IDF_TARGET_ESP32C3
 #error "Local HAL supports ESP32-C3 only"
+#endif
+#if ESP_ARDUINO_VERSION != ESP_ARDUINO_VERSION_VAL(3, 3, 12)
+#error "Local HAL requires Arduino-ESP32 3.3.12"
 #endif
 #include "soc/soc_caps.h"
 
@@ -59,7 +63,7 @@
 #include "hal/clk_gate_ll.h"
 #endif
 #include "esp32-hal-log.h"
-#include "c3_i2c_hal.h"
+#include "c3_i2c_peripheral_hal.h"
 #include "esp32-hal-periman.h"
 #include "esp_private/periph_ctrl.h"
 
@@ -821,6 +825,19 @@ static void i2c_slave_isr_handler(void *arg) {
   if (activeInt & I2C_SLAVE_STRETCH_INT_ENA) {  // STRETCH
     i2c_stretch_cause_t cause = i2c_ll_stretch_cause(i2c->dev);
     if (cause == I2C_STRETCH_CAUSE_MASTER_READ) {
+#if CONFIG_IDF_TARGET_ESP32C3
+      // Each application callback constructs a fresh reply. While this new
+      // master read is stretched, discard any unconsumed prior response.
+      i2c_ll_slave_disable_tx_it(i2c->dev);
+      i2c_ll_txfifo_rst(i2c->dev);
+      BaseType_t tx_task_woken = pdFALSE;
+      uint8_t discarded_tx_byte;
+      while (xQueueReceiveFromISR(i2c->tx_queue, &discarded_tx_byte, &tx_task_woken) == pdTRUE) {
+      }
+      if (tx_task_woken == pdTRUE) {
+        pxHigherPriorityTaskWoken = true;
+      }
+#endif
       //on C3 RX data disappears with repeated start, so we need to get it here
 #if CONFIG_IDF_TARGET_ESP32C3
       // Another interrupt branch may already have drained the RX FIFO.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "C3Wire.h"
-#include "c3_i2c_hal.h"
+#include "c3_i2c_peripheral_hal.h"
 #include <string.h>
 
 C3WireSlave C3Wire;
