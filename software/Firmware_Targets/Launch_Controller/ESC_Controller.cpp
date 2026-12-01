@@ -11,16 +11,16 @@ constexpr uint32_t debug_update_interval_ms = 100;
 
 namespace Launch_Controller {
 
-static void reset_rpm_pid(RPM_PID &pid) {
-    pid.integral = 0.0f;
-    pid.previous_error = 0.0f;
-    pid.last_update_ms = 0;
-    pid.initialized = false;
+void RPM_PID::reset(){
+    integral = 0.0f;
+    previous_error = 0.0f;
+    last_update_ms = 0;
+    initialized = false;
 }
 
 static float update_rpm_pid(RPM_PID &pid, const float target_rpm, const float actual_rpm, const uint32_t now) {
     if (!isfinite(target_rpm) || target_rpm <= 0.0f) {
-        reset_rpm_pid(pid);
+        pid.reset();
         return 0.0f;
     }
 
@@ -110,8 +110,8 @@ void ESC_Controller::force_safe_state() {
     left_esc.rpm = 0.0f;
     right_esc.rpm = 0.0f;
 
-    reset_rpm_pid(left_rpm_pid);
-    reset_rpm_pid(right_rpm_pid);
+    left_rpm_pid.reset();
+    right_rpm_pid.reset();
 
     I2C_Registers.flywheels_armed = false;
     I2C_Registers.RPM_target = 0.0f;
@@ -138,8 +138,8 @@ void ESC_Controller::handle_arm_events(const uint32_t now) {
         right_esc.throttle_percent = 0.0f;
         left_esc.rpm = 0.0f;
         right_esc.rpm = 0.0f;
-        reset_rpm_pid(left_rpm_pid);
-        reset_rpm_pid(right_rpm_pid);
+        left_rpm_pid.reset();
+        right_rpm_pid.reset();
 
         I2C_Registers.flywheels_armed = false;
         I2C_Registers.RPM_target = 0.0f;
@@ -155,8 +155,8 @@ void ESC_Controller::handle_arm_events(const uint32_t now) {
         I2C_Registers.flywheels_armed = true;
         left_esc.last_telemetry_ms = now;
         right_esc.last_telemetry_ms = now;
-        reset_rpm_pid(left_rpm_pid);
-        reset_rpm_pid(right_rpm_pid);
+        left_rpm_pid.reset();
+        right_rpm_pid.reset();
 
         if (was_disarmed) {
             I2C_Registers.RPM_target = 0.0f;
@@ -242,8 +242,10 @@ void ESC_Controller::update_throttle(const uint32_t now) {
                 I2C_Registers.RPM_target = 0.0f;
             }
 
-            if(left_telemetry.success && left_telemetry.telemetry_type == 1) left_esc.throttle_percent = update_rpm_pid(left_rpm_pid, target_rpm, left_esc.rpm, now);
-            if(right_telemetry.success && right_telemetry.telemetry_type == 1) right_esc.throttle_percent = update_rpm_pid(right_rpm_pid, target_rpm, right_esc.rpm, now);
+            if(left_telemetry.success && left_telemetry.telemetry_type == 1) left_esc.throttle_percent = 
+                                                USE_PID ? update_rpm_pid(left_rpm_pid, target_rpm, left_esc.rpm, now) : constrain(I2C_Registers.RPM_target, 0.0f, 100.0f);
+            if(right_telemetry.success && right_telemetry.telemetry_type == 1) right_esc.throttle_percent = 
+                                                USE_PID ? update_rpm_pid(right_rpm_pid, target_rpm, right_esc.rpm, now) : constrain(I2C_Registers.RPM_target, 0.0f, 100.0f);
 
             static uint32_t last_pid_report_ms = 0;
             if (DEBUG && RPM_DATA && now - last_pid_report_ms >= 100) {

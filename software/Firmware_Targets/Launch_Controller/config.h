@@ -78,6 +78,8 @@ static constexpr uint32_t RPM_TELEMETRY_TIMEOUT_MS = 1000;
 
 static constexpr uint16_t MOTOR_MAGNET_COUNT = 14;
 
+
+static constexpr bool USE_PID = false;
 static constexpr float RPM_PID_KP = 0.002f;
 static constexpr float RPM_PID_KI = 0.0005f;
 static constexpr float RPM_PID_KD = 0.0f;
