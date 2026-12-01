@@ -1,6 +1,5 @@
 """Driver-level controls and an optional GUI demo. All angles here are degrees."""
 from dataclasses import dataclass, replace
-import errno
 import logging
 from math import degrees, radians, isfinite
 from time import monotonic
@@ -11,7 +10,6 @@ LAUNCHER_ADDRESS = 0x62
 I2C_BUS = 1
 
 logger = logging.getLogger(__name__)
-ACK_FAILURES = {errno.ENXIO, getattr(errno, "EREMOTEIO", 121)}
 
 
 @dataclass
@@ -49,19 +47,41 @@ class Hardware:
     def __init__(self):
         # Import lazily so --demo needs only Python and Tkinter.
         from I2C_Handler import Jetson_I2C_Handler
-        from Jetson_Gimbal_Controller_Driver import GimbalControllerDriver
-        from Jetson_Flywheel_Controller_Driver import FlywheelControllerDriver
 
         self._handler = Jetson_I2C_Handler(I2C_BUS, doErrorChecking=False)
+        self.gimbal = self.launch = None
+        self.state = State()
+        self._missing = set()
+        self._last_errors = {}
         try:
-            self.gimbal = GimbalControllerDriver(self._handler, YAW_ADDRESS=YAW_ADDRESS, PITCH_ADDRESS=PITCH_ADDRESS)
-            self.launch = FlywheelControllerDriver(self._handler, I2C_Address=LAUNCHER_ADDRESS)
+            self._initialize_drivers()
             self._handler.startDriverThread()
         except Exception:
             self._handler.close()
             raise
-        self.state = State()
-        self._missing = set()
+
+    def _device_failed(self, name, address, error):
+        signature = (type(error), str(error))
+        if self._last_errors.get(name) != signature:
+            logger.exception("%s (0x%02X): not connected: %s", name.capitalize(), address, error)
+        self._last_errors[name] = signature
+        self._missing.add(name)
+
+    def _initialize_drivers(self):
+        # Driver setup failures are local too; still attempt the other driver.
+        if self.gimbal is None:
+            try:
+                from Jetson_Gimbal_Controller_Driver import GimbalControllerDriver
+                self.gimbal = GimbalControllerDriver(self._handler, YAW_ADDRESS=YAW_ADDRESS, PITCH_ADDRESS=PITCH_ADDRESS)
+            except Exception as error:
+                self._device_failed("yaw", YAW_ADDRESS, error)
+                self._device_failed("pitch", PITCH_ADDRESS, error)
+        if self.launch is None:
+            try:
+                from Jetson_Flywheel_Controller_Driver import FlywheelControllerDriver
+                self.launch = FlywheelControllerDriver(self._handler, I2C_Address=LAUNCHER_ADDRESS)
+            except Exception as error:
+                self._device_failed("launcher", LAUNCHER_ADDRESS, error)
 
     @staticmethod
     def _wait(results):
@@ -69,41 +89,43 @@ class Hardware:
         deadline = monotonic() + 1.0
         return [result.result(timeout=max(0, deadline - monotonic())) for result in results]
 
-    def _read_device(self, name, address, ready_reader, readers):
+    def _read_device(self, name, address, driver, ready_method, read_methods, decode):
+        if driver is None:
+            return False, False, None
         try:
-            ready = bool(self._wait([ready_reader()])[0])
-            values = self._wait([reader() for reader in readers]) if ready else None
-        except OSError as error:
-            if error.errno not in ACK_FAILURES:
-                raise
-            if name not in self._missing:
-                logger.exception("%s (0x%02X): not connected", name.capitalize(), address)
-            self._missing.add(name)
+            ready = bool(self._wait([getattr(driver, ready_method)()])[0])
+            values = decode(self._wait([getattr(driver, method)() for method in read_methods])) if ready else None
+        except Exception as error:
+            # Catch submission, future/result, timeout, and decode failures here.
+            # A failed device must never prevent the next probe from running.
+            self._device_failed(name, address, error)
             return False, False, None
         self._missing.discard(name)
+        self._last_errors.pop(name, None)
         return True, ready, values
 
     def snapshot(self):
+        self._initialize_drivers()  # Retry drivers whose setup failed earlier.
         state = replace(self.state)
         g, launch = self.gimbal, self.launch
-        for axis, address, ready_reader, readers in (
-            ("yaw", YAW_ADDRESS, g.YAW_Ready, (g.read_current_yaw, g.read_target_yaw)),
-            ("pitch", PITCH_ADDRESS, g.PITCH_Ready, (g.read_current_pitch, g.read_target_pitch)),
-        ):
-            available, ready, values = self._read_device(axis, address, ready_reader, readers)
+        for axis, address in (("yaw", YAW_ADDRESS), ("pitch", PITCH_ADDRESS)):
+            available, ready, values = self._read_device(
+                axis, address, g, axis.upper() + "_Ready", ("read_current_" + axis, "read_target_" + axis),
+                lambda result: tuple(degrees(finite(value)) for value in result),
+            )
             setattr(state, axis + "_available", available)
             setattr(state, axis + "_ready", ready)
             if values is not None:
-                setattr(state, axis, degrees(finite(values[0])))
-                setattr(state, axis + "_target", degrees(finite(values[1])))
+                setattr(state, axis, values[0])
+                setattr(state, axis + "_target", values[1])
         state.launch_available, state.launch_ready, values = self._read_device(
-            "launcher", LAUNCHER_ADDRESS, launch.ready,
-            (launch.flywheelsArmed, launch.solenoidArmed, launch.flywheelRPMTarget),
+            "launcher", LAUNCHER_ADDRESS, launch, "ready",
+            ("flywheelsArmed", "solenoidArmed", "flywheelRPMTarget"),
+            lambda result: (bool(result[0]), bool(result[1]), percent_value(result[2])),
         )
         state.flywheel_armed = state.solenoid_armed = False
         if values is not None:
-            state.flywheel_armed, state.solenoid_armed = map(bool, values[:2])
-            state.percent = percent_value(values[2])
+            state.flywheel_armed, state.solenoid_armed, state.percent = values
         self.state = state
         return replace(state)
 
