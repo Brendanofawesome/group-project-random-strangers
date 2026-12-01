@@ -73,3 +73,7 @@ void C3WireSlave::request_thunk(uint8_t, void* argument) {
         c3local_i2cSlaveWrite(0, self.tx_data_, self.tx_length_, 50);
     }
 }
+
+bool C3WireSlave::getDiagnostics(c3local_i2c_diagnostics_t& out) const {
+    return c3local_i2cGetDiagnostics(0, &out);
+}

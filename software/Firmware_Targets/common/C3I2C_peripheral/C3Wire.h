@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "sdkconfig.h"
 #include "esp_arduino_version.h"
+#include "c3_i2c_peripheral_hal.h"
 
 #if !CONFIG_IDF_TARGET_ESP32C3
 #error "This local I2C backend is for ESP32-C3 only."
@@ -26,6 +27,7 @@ public:
 
     bool begin(uint8_t address, int sda, int scl, uint32_t frequency = 100000);
     bool end();
+    bool getDiagnostics(c3local_i2c_diagnostics_t& out) const;
     void onReceive(ReceiveCallback callback) { receive_callback_ = callback; }
     void onRequest(RequestCallback callback) { request_callback_ = callback; }
 

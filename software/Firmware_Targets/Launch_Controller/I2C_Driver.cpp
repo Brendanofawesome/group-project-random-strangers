@@ -4,9 +4,8 @@
 
 #include "config.h"
 
-    #include "hal/i2c_ll.h"
 #if defined(CONFIG_IDF_TARGET_ESP32C3) //use the custom hal that fixes repeated starts on the esp32c3
-    #include "..\common\C3I2C_peripheral\c3_i2c_peripheral_include_helper.h"
+    #include "../common/C3I2C_peripheral/c3_i2c_peripheral_include_helper.h"
     #undef Wire
     #define Wire C3Wire
     #pragma message("Using ESP32-C3 Specific Fix for I2C")
@@ -87,14 +86,14 @@ bool initialize_i2c() {
         return false;
     }
 
+    Wire.onReceive(receiveEvent);
+    Wire.onRequest(requestEvent);
+
     if (!Wire.begin(I2C_ADDRESS, SDA_PIN, SCL_PIN, I2C_FREQUENCY)) {
         if (DEBUG) Serial.println("I2C initialization failed");
         dispatch_fault(FAULT_I2C_INIT);
         return false;
     }
-
-    Wire.onReceive(receiveEvent);
-    Wire.onRequest(requestEvent);
 
     if (DEBUG) Serial.println("I2C initialized successfully...");
     return true;
@@ -160,14 +159,6 @@ void receiveEvent(const int howMany) {
 
 //I2C Controller read
 void requestEvent() {
-    #if defined(CONFIG_IDF_TARGET_ESP32C3)
-        // Wire uses hardware I2C controller 0 on ESP32-C3.
-        i2c_dev_t* hw = I2C_LL_GET_HW(0);
-
-        // Discard any previous reply before preparing this reply.
-        i2c_ll_slave_disable_tx_it(hw);
-        i2c_ll_txfifo_rst(hw);
-    #endif
 
     switch (active_register_address) {
         case I2C_ADDRESS_MAP::READY:
@@ -250,16 +241,13 @@ void requestEvent() {
             if (selected_error_reason_length == 0) {
                 Wire.write(0);
             } else {
-                if (DEBUG) {
-                    Serial.print("I2C read register 0x");
-                    Serial.print(active_register_address, HEX);
-                    Serial.print(": ");
-                    Serial.println(selected_error_reason);
-                }
-
                 Wire.write(reinterpret_cast<uint8_t *>(selected_error_reason), selected_error_reason_length);
             }
             return;
+
+        default:
+            Wire.write(static_cast<uint8_t>(0));
+            break;
     }
 }
 

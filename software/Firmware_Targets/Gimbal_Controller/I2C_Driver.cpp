@@ -5,7 +5,6 @@
 #include "I2C_Driver.h"
 #include "config.h"
 
-    #include "hal/i2c_ll.h" 
 #if defined(CONFIG_IDF_TARGET_ESP32C3) //use the custom hal that fixes repeated starts on the esp32c3
     #include "..\common\C3I2C_peripheral\c3_i2c_peripheral_include_helper.h"
     #undef Wire
@@ -89,15 +88,6 @@ static void receiveEvent(int numBytes) {
 // Callback: Jetson READS from ESP32
 static void requestEvent() {
     //Serial.printf("I2C Write Recieved for %02x\n", selectedRegister);
-
-    #if defined(CONFIG_IDF_TARGET_ESP32C3)
-        // Wire uses hardware I2C controller 0 on ESP32-C3.
-        i2c_dev_t* hw = I2C_LL_GET_HW(0);
-
-        // Discard any previous reply before preparing this reply.
-        i2c_ll_slave_disable_tx_it(hw);
-        i2c_ll_txfifo_rst(hw);
-    #endif
 
     // Take a consistent snapshot of the selected register
     portENTER_CRITICAL(&registerMutex);

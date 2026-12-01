@@ -28,6 +28,34 @@ extern "C" {
 #include "stddef.h"
 #include "esp_err.h"
 
+typedef struct {
+  uint32_t revision;
+  uint32_t interrupts;
+  uint32_t read_events;
+  uint32_t read_callbacks;
+  uint32_t receive_callbacks;
+  uint32_t complete_events;
+  uint32_t queue_failures;
+  uint32_t last_rx_length;
+  uint32_t last_rx_first;
+  uint32_t tx_calls;
+  uint32_t last_tx_requested;
+  uint32_t last_tx_written;
+  uint32_t last_tx_prefix;
+  uint32_t last_tx_free_before;
+  uint32_t last_tx_free_after;
+  uint32_t last_interrupt_mask;
+  uint32_t last_interrupt_status;
+  uint32_t hw_ctr;
+  uint32_t hw_status;
+  uint32_t hw_fifo_state;
+  uint32_t hw_interrupt_raw;
+  uint32_t hw_interrupt_enable;
+  uint32_t hw_stretch;
+} c3local_i2c_diagnostics_t;
+
+bool c3local_i2cGetDiagnostics(uint8_t num, c3local_i2c_diagnostics_t *out);
+
 typedef void (*c3local_request_cb_t)(uint8_t num, void *arg);
 typedef void (*c3local_receive_cb_t)(uint8_t num, uint8_t *data, size_t len, bool stop, void *arg);
 esp_err_t c3local_i2cSlaveAttachCallbacks(uint8_t num, c3local_request_cb_t request_callback, c3local_receive_cb_t receive_callback, void *arg);

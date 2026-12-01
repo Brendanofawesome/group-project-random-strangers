@@ -1,2 +1,2 @@
 #pragma once
-#include ".\C3Wire.cpp"
+#include "C3Wire.cpp"
