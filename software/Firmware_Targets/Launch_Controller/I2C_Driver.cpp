@@ -169,10 +169,6 @@ void requestEvent() {
         i2c_ll_txfifo_rst(hw);
     #endif
 
-    const uint8_t reg = active_register_address;
-    Wire.write(static_cast<uint8_t>(reg ^ 0xA5u));
-    return;
-
     switch (active_register_address) {
         case I2C_ADDRESS_MAP::READY:
             Wire.write(I2C_Registers.ready);
