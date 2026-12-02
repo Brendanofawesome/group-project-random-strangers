@@ -31,6 +31,7 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
 ## Status Legend
 
 - ✅ Complete
+- ❌ Abandoning
 - 🚧 In progress
 - ⬜ Not started
 
@@ -69,8 +70,8 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
 
 - 🚧 **Targeting and Firing system**
   - ✅ Camera-to-gimbal coordinate transformation
-  - ⬜ Interceptor Trajectory Estimation
-  - ⬜ Web-server control for firing at an arbitrary point on the camera view
+  - ✅ Interceptor Trajectory Estimation
+  - ❌ Web-server control for firing at an arbitrary point on the camera view
   - ✅ Intercept-time and position calculator
   - ✅ Target tracking and trajectory estimation
   - ✅ Firing safety interlocks
