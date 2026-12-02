@@ -20,6 +20,22 @@ from I2C_Driver.I2C_Devices.Jetson_Flywheel_Controller_Driver import (
     FlywheelControllerDriver
 )
 
+from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
+    GimbalControllerDriver
+)
+
+YAW_ADDRESS = 0x54
+PITCH_ADDRESS = 0x55
+
+i2cHandler = Jetson_I2C_Handler(1)
+i2cHandler.startDriverThread()
+
+gimbalDriver = GimbalControllerDriver(
+    i2cHandler,
+    YAW_ADDRESS,
+    PITCH_ADDRESS
+)
+
 def get_coords(x, y, z) : #probably don't touch this 
 
     #recieves inctercpt coords from projectileMotion
@@ -107,7 +123,21 @@ def fire(): #flywheelDriver import here prveiously
     fired = True
     return True
 
+def setGimbalTarget(yaw, pitch):
+    return gimbalDriver.set_target_angles(
+        yaw,
+        pitch
+    )
+
+
+def getCurrentGimbalAngles():
+    currentYaw = gimbalDriver.read_current_yaw().result()
+    currentPitch = gimbalDriver.read_current_pitch().result()
+
+    return currentYaw, currentPitch
+
 def reset ():
     global fired
     fired=False
     print("[LAUNCHER] Fire state reset")
+
