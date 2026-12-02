@@ -130,7 +130,7 @@ class GimbalControllerDriver:
 
         transaction = I2CTransaction(
             deviceAddress=self._Pitch_I2C_Address,
-            registerAddress=gimbalControllerRegisterMap["Current_Angle"],
+            registerAddress=gimbalControllerRegisterMap["CURRENT_ANGLE"],
             readCount=4 #something related to I2C, im not really sure what it does but its needed? check later.
         )
 
@@ -143,7 +143,7 @@ class GimbalControllerDriver:
     
             transaction = I2CTransaction(
                 deviceAddress=self._Yaw_I2C_Address,
-                registerAddress=gimbalControllerRegisterMap["Current_Angle"],
+                registerAddress=gimbalControllerRegisterMap["CURRENT_ANGLE"],
                 readCount=4 #something related to I2C, im not really sure what it does but its needed? check later.
             )
     
