@@ -142,7 +142,7 @@ class GimbalControllerDriver:
                 return unpack(data)[0] 
     
             transaction = I2CTransaction(
-                deviceAddress=self._Yaw_I2C_Address_I2C_Address,
+                deviceAddress=self._Yaw_I2C_Address,
                 registerAddress=gimbalControllerRegisterMap("Current_Angle"),
                 readCount=4 #something related to I2C, im not really sure what it does but its needed? check later.
             )
