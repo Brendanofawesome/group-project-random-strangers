@@ -14,7 +14,7 @@
 // MOTOR CONFIGURATION
 // ======================================
 
-static BLDCMotor motor = IS_PITCH ? BLDCMotor(12, 8.3f, 30.0f) : BLDCMotor(15, 14.6f, 15.0f);
+static BLDCMotor motor = IS_PITCH ? BLDCMotor(12, 4.15f, 30.0f) : BLDCMotor(15, 14.6f, 15.0f);
 
 // SimpleFOC Mini:
 static BLDCDriver3PWM driver(PWM_A_PIN, PWM_B_PIN, PWM_C_PIN, ENABLE_PIN);
@@ -61,7 +61,8 @@ bool initializeMotorControl(Sensor* sensor, Commander* commander) {
     motor.foc_modulation = FOCModulationType::SpaceVectorPWM;
 
     // configuration parameters
-    motor.voltage_limit = 24.0f;
+    motor.voltage_limit = IS_PITCH ? pitch_voltage_limit : yaw_voltage_limit;
+    motor.voltage_sensor_align = 6.0f;
     motor.current_limit = 1.25f;
 
     if(IS_PITCH){
