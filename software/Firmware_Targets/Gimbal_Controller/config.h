@@ -42,8 +42,8 @@ constexpr float pitch_motion_deceleration = 10.0f; // rad/s^2
 #define I2C_FREQUENCY 400000
 
 // SimpleFOCmini Pins
-#define PWM_A_PIN (IS_PITCH ? 21 : 20)
-#define PWM_B_PIN (IS_PITCH ? 20 : 21)
+#define PWM_A_PIN 20 //(IS_PITCH ? 21 : 20)
+#define PWM_B_PIN 21 //(IS_PITCH ? 20 : 21)
 #define PWM_C_PIN 10
 #define ENABLE_PIN 7
 
@@ -60,6 +60,7 @@ constexpr float pitch_motion_deceleration = 10.0f; // rad/s^2
 
 
 // Tuning parameters for the Yaw motor
+constexpr float yaw_voltage_limit = 24.0f;
 constexpr float yaw_velocity_limit = 40.0f;
 constexpr float yaw_P_angle_P = 4.0f;
 constexpr float yaw_P_angle_I = 0.0f;
@@ -72,12 +73,13 @@ constexpr float yaw_LPF_velocity = 0.02f;
 constexpr float yaw_P_angle_output_ramp = 20.0f;
 
 // Tuning parameters for the Pitch motor
-constexpr float pitch_velocity_limit = 40.0f;
+constexpr float pitch_voltage_limit = 5.0f;
+constexpr float pitch_velocity_limit = 20.0f;
 constexpr float pitch_P_angle_P = 2.0f;
 constexpr float pitch_P_angle_I = 0.0f;
 constexpr float pitch_P_angle_D = 0.0f;
 constexpr float pitch_PID_velocity_P = 2.0f;
-constexpr float pitch_PID_velocity_I = 20.0f;
+constexpr float pitch_PID_velocity_I = 0.0f;
 constexpr float pitch_PID_velocity_D = 0.0f;
 constexpr float pitch_LPF_angle = 0.00f; 
 constexpr float pitch_LPF_velocity = 0.01f;
