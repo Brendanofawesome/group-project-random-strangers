@@ -16,10 +16,12 @@ void setI2CCurrentAngle(const float& angle);
 // Returns the target angle in radians
 float getI2CTargetAngle();
 
-// Set the current target angle
-// Used primarily for debugging. Can lead to weird effects.
+// Take the newest host write once. Leaves angle unchanged if none is pending.
+bool takeI2CTargetAngle(float& angle);
+
+// Publish the accepted target unless a newer host write is waiting.
 void setI2CTargetAngle(const float& angle);
 
-// Update the initialization-ready bit
+// Update the axis-ready bit
 void setReady(bool ready);
 

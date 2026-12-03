@@ -6,7 +6,7 @@
 #include "config.h"
 
 #if defined(CONFIG_IDF_TARGET_ESP32C3) //use the custom hal that fixes repeated starts on the esp32c3
-    #include "..\common\C3I2C_peripheral\c3_i2c_peripheral_include_helper.h"
+    #include "../common/C3I2C_peripheral/c3_i2c_peripheral_include_helper.h"
     #undef Wire
     #define Wire C3Wire
     #pragma message("Using ESP32-C3 Specific Fix for I2C")
@@ -23,6 +23,7 @@
 static bool ready = 0;
 static float currentAngle = 0.0f;
 static float targetAngle = 0.0f;
+static bool targetPending = false;
 
 // Register currently selected by Jetson
 static uint8_t selectedRegister = I2C_ADDRESS_MAP::READY;
@@ -73,6 +74,7 @@ static void receiveEvent(int numBytes) {
         if (std::isfinite(value)) {
             portENTER_CRITICAL(&registerMutex);
             targetAngle = value;
+            targetPending = true;
             portEXIT_CRITICAL(&registerMutex);
         }
     }
@@ -179,9 +181,20 @@ float getI2CTargetAngle() {
     return angle;
 }
 
-void setI2CTargetAngle(const float& angle){
+bool takeI2CTargetAngle(float& angle) {
     portENTER_CRITICAL(&registerMutex);
-    targetAngle = angle;
+    const bool pending = targetPending;
+    if (pending) {
+        angle = targetAngle;
+        targetPending = false;
+    }
+    portEXIT_CRITICAL(&registerMutex);
+    return pending;
+}
+
+void setI2CTargetAngle(const float& angle) {
+    portENTER_CRITICAL(&registerMutex);
+    if (!targetPending) targetAngle = angle;
     portEXIT_CRITICAL(&registerMutex);
 }
 
