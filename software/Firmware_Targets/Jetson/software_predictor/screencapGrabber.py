@@ -5,7 +5,12 @@ import tensorrt as trt
 import pycuda.driver as imgoinginsane
 import pyzed.sl as sl
 import BANG as BANG
+import math
 import calibration
+
+from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
+    GimbalControllerDriver
+)
 
 
 import sys
@@ -651,7 +656,7 @@ def generate_frames():
                     y,
                     z
                 )
-                if intercept is not None & targetLogged:
+                if intercept is not None and not targetLogged:
                     print("[INTERCEPT] Target acquired")
                 x, y, z = calibration.camera_to_turret(
                         x,
@@ -679,8 +684,9 @@ def generate_frames():
          #               f"{point[1]:.3f}, "
          #               f"{point[2]:.3f}) m"
          #           )
+#GETS CURRENT ANGLE ! ONCE LOCATION IS REACHED
 
-                    yawDegrees, pitchDegrees = get_coords( #GETS CURRENT ANGLE ! ONCE LOCATION IS REACHED
+                    yawDegrees, pitchDegrees = get_coords( 
                         point[0],
                         point[1],
                         point[2]
@@ -689,19 +695,26 @@ def generate_frames():
                         print(
                             f"[GIMBAL] yaw={yawDegrees:.2f} "
                             f"pitch={pitchDegrees:.2f}"
-    ) 
-                        
+                        )
 
-                  #  currentYaw = yawDriver.currentAngle().result()
-                  #  currentPitch = pitchDriver.currentAngle().result()
+                    targetYaw = math.radians(yawDegrees)
+                    targetPitch = math.radians(pitchDegrees)
+                    BANG.setGimbalTarget(
+                        targetYaw,
+                        targetPitch
+                    )
 
+                    currentYaw, currentPitch = (
+                        BANG.getCurrentGimbalAngles()
+                    )
 
-                    if (BANG.gimbalTARGET)( #FIRE THE GUN!!
-                        yawDegrees,
-                        pitchDegrees,
-                        #currentYaw,
-                       # currentPitch
+                    if BANG.gimbalTARGET(
+                        targetYaw,
+                        targetPitch,
+                        currentYaw,
+                        currentPitch
                     ):
+                    
 
                         if not (targetLogged):
                             print("[GIMBAL] Target reached")
