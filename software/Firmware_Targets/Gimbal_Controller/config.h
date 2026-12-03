@@ -8,7 +8,7 @@ constexpr bool DEBUG = true;
 // Compilation Target
 enum class Axis { Pitch, Yaw };
 
-constexpr Axis TARGET = Axis::Yaw;
+constexpr Axis TARGET = Axis::Pitch;
 
 // Target Macros
 constexpr bool IS_PITCH = TARGET == Axis::Pitch;
@@ -19,7 +19,9 @@ constexpr bool IS_YAW = TARGET == Axis::Yaw;
 static constexpr int YAW_HOME_SWITCH_PIN = 0;
 static constexpr bool YAW_SWITCH_ACTIVE = 0;
 
-#define PITCH_STATIC_OFFSET 0.59633493f
+#define PITCH_STATIC_OFFSET 0.5f
+//#define pitch_zero_electrical_angle 5.7273416519f
+//#define pitch_sensor_direction Direction::CCW
 
 // Motor Control Settings
 //#define useTrapezoidalPlanner
@@ -42,9 +44,9 @@ constexpr float pitch_motion_deceleration = 10.0f; // rad/s^2
 #define I2C_FREQUENCY 400000
 
 // SimpleFOCmini Pins
-#define PWM_A_PIN 20 //(IS_PITCH ? 21 : 20)
-#define PWM_B_PIN 21 //(IS_PITCH ? 20 : 21)
-#define PWM_C_PIN 10
+#define PWM_A_PIN 10 //(IS_PITCH ? 21 : 20)
+#define PWM_B_PIN 20 //(IS_PITCH ? 20 : 21)
+#define PWM_C_PIN 21
 #define ENABLE_PIN 7
 
 // SPI Hall Sensor Configuration (PITCH)
@@ -73,15 +75,15 @@ constexpr float yaw_LPF_velocity = 0.02f;
 constexpr float yaw_P_angle_output_ramp = 20.0f;
 
 // Tuning parameters for the Pitch motor
-constexpr float pitch_voltage_limit = 5.0f;
-constexpr float pitch_velocity_limit = 20.0f;
-constexpr float pitch_P_angle_P = 2.0f;
-constexpr float pitch_P_angle_I = 0.0f;
-constexpr float pitch_P_angle_D = 0.0f;
-constexpr float pitch_PID_velocity_P = 2.0f;
-constexpr float pitch_PID_velocity_I = 0.0f;
+constexpr float pitch_voltage_limit = 6.5f;
+constexpr float pitch_velocity_limit = 60.0f;
+constexpr float pitch_P_angle_P = 20.0f;
+constexpr float pitch_P_angle_I = 5.0f;
+constexpr float pitch_P_angle_D = 0.075f;
+constexpr float pitch_PID_velocity_P = 1.0f;
+constexpr float pitch_PID_velocity_I = 75.0f;
 constexpr float pitch_PID_velocity_D = 0.0f;
-constexpr float pitch_LPF_angle = 0.00f; 
+constexpr float pitch_LPF_angle = 0.01f; 
 constexpr float pitch_LPF_velocity = 0.01f;
 constexpr float pitch_P_angle_output_ramp = 0.0f;
 

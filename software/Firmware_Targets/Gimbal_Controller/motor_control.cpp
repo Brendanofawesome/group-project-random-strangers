@@ -14,7 +14,7 @@
 // MOTOR CONFIGURATION
 // ======================================
 
-static BLDCMotor motor = IS_PITCH ? BLDCMotor(12, 4.15f, 30.0f) : BLDCMotor(15, 14.6f, 15.0f);
+static BLDCMotor motor = IS_PITCH ? BLDCMotor(11, 4.15f, 30.0f) : BLDCMotor(15, 14.6f, 15.0f);
 
 // SimpleFOC Mini:
 static BLDCDriver3PWM driver(PWM_A_PIN, PWM_B_PIN, PWM_C_PIN, ENABLE_PIN);
@@ -53,7 +53,7 @@ void doMotor(char* cmd) {
 bool initializeMotorControl(Sensor* sensor, Commander* commander) {
     if (sensor == nullptr) return false;
     driver.voltage_power_supply = 24;
-    driver.pwm_frequency = 21000; //20kHz
+    driver.pwm_frequency = 22000; //22kHz
 
     // Set the intended SimpleFOC control modes
     motor.controller = MotionControlType::angle;
@@ -75,6 +75,13 @@ bool initializeMotorControl(Sensor* sensor, Commander* commander) {
         motor.LPF_velocity.Tf = pitch_LPF_velocity;
         motor.P_angle.output_ramp = pitch_P_angle_output_ramp;
         motor.P_angle.D = pitch_P_angle_D;
+
+        #ifdef pitch_zero_electrical_angle
+            motor.zero_electric_angle = pitch_zero_electrical_angle;
+        #endif
+        #ifdef pitch_sensor_direction
+            motor.sensor_direction = pitch_sensor_direction;
+        #endif
     } else if (IS_YAW){
         motor.velocity_limit = yaw_velocity_limit;
         motor.P_angle.P = yaw_P_angle_P;

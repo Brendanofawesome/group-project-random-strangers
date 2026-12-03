@@ -27,7 +27,7 @@ constexpr uint8_t STATUS_READY = 1;
 constexpr uint8_t STATUS_SENSOR_ERROR = 2;
 
 static analog_hall_sensor analog_sensor;
-static MT6816_custom magnetic_encoder(HALL_SENSOR_CS_PIN, 1000000); //1MHz
+static MT6816_custom magnetic_encoder(HALL_SENSOR_CS_PIN, 500000); //500kHz
 static Sensor* selected_sensor = IS_PITCH ? static_cast<Sensor*>(&magnetic_encoder) : static_cast<Sensor*>(&analog_sensor);
 
 Commander commander('\n', false);
@@ -87,7 +87,13 @@ void setup() {
         //analog_sensor.debugCharacterize();
     } else if (IS_PITCH) {
         SPI.begin(HALL_SENSOR_CLK_PIN, HALL_SENSOR_MISO_PIN, HALL_SENSOR_MOSI_PIN, HALL_SENSOR_CS_PIN);
+        gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_CLK_PIN), GPIO_DRIVE_CAP_0);
+        gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_MOSI_PIN), GPIO_DRIVE_CAP_0);
+        gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_CS_PIN), GPIO_DRIVE_CAP_0);
         magnetic_encoder.init(&SPI);
+        gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_CLK_PIN), GPIO_DRIVE_CAP_0);
+        gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_MOSI_PIN), GPIO_DRIVE_CAP_0);
+        gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_CS_PIN), GPIO_DRIVE_CAP_0);
     } else {
         if(DEBUG) Serial.println("Axis not selected!");
 
