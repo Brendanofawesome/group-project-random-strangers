@@ -1,0 +1,12 @@
+<section class="panel controls-panel" id="controls-panel" aria-labelledby="controls-title">
+    <header class="panel-heading"><div><span class="eyebrow">02 / CONTROLS</span><h2 id="controls-title">Point of focus</h2></div><span class="section-symbol" aria-hidden="true">⌖</span></header>
+    <div class="controls-content">
+        <p class="field-label" id="mode-label">Camera interaction</p>
+        <div class="segmented-control" role="group" aria-labelledby="mode-label"><button type="button" class="selected" data-mode="observe" aria-pressed="true">◎ <span>Observe</span></button><button type="button" data-mode="manual" aria-pressed="false">⌖ <span>Select point</span></button></div>
+        <p class="mode-help" id="mode-help">Follow the live feed without selecting a point.</p>
+        <div class="selection-card"><div class="selection-heading"><span class="field-label">Selected point</span><span class="tiny-label">TURRET FRAME · m</span></div><div class="coordinate-row" id="manual-coordinates"><div><span>X</span><strong data-axis="x">—</strong></div><div><span>Y</span><strong data-axis="y">—</strong></div><div><span>Z</span><strong data-axis="z">—</strong></div></div></div>
+        <div class="angles"><div><span>Calculated yaw</span><strong id="manual-yaw">—<small>°</small></strong></div><div><span>Calculated pitch</span><strong id="manual-pitch">—<small>°</small></strong></div></div>
+        <p class="selection-feedback" id="selection-feedback" role="status">No point selected yet.</p>
+        <div class="reset-section"><form action="{{ url_for('reset') }}" method="get" id="reset-form"><button type="submit" class="button button-outline" id="reset-button"><span aria-hidden="true">↻</span> Reset launch state</button></form><p>Clears the launch latch so another launch can be requested.</p></div>
+    </div>
+</section>

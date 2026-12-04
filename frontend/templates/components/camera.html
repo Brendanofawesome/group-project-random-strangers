@@ -1,0 +1,9 @@
+<section class="panel camera-panel" id="camera-panel" aria-labelledby="camera-title">
+    <header class="panel-heading"><div><span class="eyebrow">01 / VISUAL FEED</span><h2 id="camera-title">Eyes on the field</h2></div><div class="panel-actions"><span class="badge" id="stream-badge">CONNECTING</span><button type="button" class="icon-button" id="fullscreen-button" aria-label="Expand camera view" title="Expand camera view">⛶</button></div></header>
+    <div class="camera-stage" id="camera-stage">
+        <div class="camera-empty" id="camera-empty"><div class="viewfinder" aria-hidden="true"><span></span></div><h3 id="camera-empty-title">Connecting to your camera</h3><p id="camera-empty-copy">The live feed will appear here when available.</p><button class="button button-dark" id="retry-camera" type="button" hidden>Reconnect camera <span aria-hidden="true">↻</span></button></div>
+        <button class="camera-target" id="camera-target" type="button" disabled aria-label="Select a point in the camera image. Use the arrow keys to move the marker and Enter to select."><img id="camera" src="{{ url_for('video_feed') }}" alt="Live view from the ZED stereo camera" draggable="false"><span class="target-marker" id="target-marker" hidden aria-hidden="true"></span></button>
+        <div class="camera-overlay" aria-hidden="true"><span><span class="dot"></span> ZED / 01</span><span id="camera-mode-label">OBSERVATION MODE</span></div>
+    </div>
+    <div class="camera-caption"><span><span class="dot"></span><span id="camera-caption">Waiting for camera connection</span></span><span>STEREO VISION</span></div>
+</section>
