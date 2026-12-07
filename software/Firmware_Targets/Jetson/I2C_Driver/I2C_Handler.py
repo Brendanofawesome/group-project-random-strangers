@@ -153,7 +153,7 @@ class Jetson_I2C_Handler:
         """
 
         with self.dataLock:
-            if(self.runThread.is_alive()):
+            if not (self.runThread.is_alive()):
                 logger.debug(f"Starting I2C Driver Runner Thread on BusID:{self._i2c_bus_id} error checking {'enabled' if self.doErrorChecking else 'disabled'}")
                 self.runThread.start()
             else:
@@ -386,7 +386,7 @@ class Jetson_I2C_Handler:
             reasons.append("transaction already marked as done, ")
 
         #return the result
-        if(reasons != ""):
+        if(reasons): #fix her,e comapring a list to a string kinda never works.
             return f"i2c transaction was marked invalid. Device: {transaction.deviceAddress}, Register: {transaction.registerAddress}, write_data: {transaction.writeData}, readCount = {transaction.readCount};".join(reasons)
         else:
             return None
@@ -405,13 +405,13 @@ class Jetson_I2C_Handler:
             #construct write message
             if(len(transaction.writeData) > 0 and transaction.registerAddress is not None):
                 #need to send data with address first
-                write_message = i2c_msg(transaction.deviceAddress, bytes(transaction.registerAddress) + transaction.writeData)
+                write_message = i2c_msg(transaction.deviceAddress, bytes([transaction.registerAddress]) + transaction.writeData)
             elif(len(transaction.writeData) > 0):
                 #only need to send data
                 write_message = i2c_msg(transaction.deviceAddress, transaction.writeData)
             elif(transaction.registerAddress is not None):
                 #only need to send an address
-                write_message = i2c_msg(transaction.deviceAddress, bytes(transaction.registerAddress))
+                write_message = i2c_msg(transaction.deviceAddress, bytes([transaction.registerAddress])) #fixed a call here and on 408 -> bytes(0x54) creates 84 zero bytes; bytes([0x54]) creates the single register-address bytes
 
             #construct read message
             if(transaction.readCount > 0):

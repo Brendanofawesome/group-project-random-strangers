@@ -26,7 +26,7 @@ enum I2C_ADDRESS_MAP : uint8_t {
 
     // Read-only: current measured angle in radians
     // Data type: float (4 bytes)
-    CURRENT_ANGLE = 0x02
+    CURRENT_ANGLE = 0x05
 }
 
 // I2C communication frequency
