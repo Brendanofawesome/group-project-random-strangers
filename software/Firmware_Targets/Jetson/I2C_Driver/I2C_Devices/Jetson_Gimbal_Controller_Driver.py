@@ -127,7 +127,7 @@ class GimbalControllerDriver:
 
     def readCurrentPitch (self) -> I2CResult[float]:
         def decodeData(data:bytes) -> float:
-            return unpack(data)[0] 
+            return unpack("<f", data)[0]
 
         transaction = I2CTransaction(
             deviceAddress=self._Pitch_I2C_Address,
@@ -140,7 +140,7 @@ class GimbalControllerDriver:
 
     def readCurrentYaw (self) -> I2CResult[float]: #the same exact thing to return Yaw angle as pitchAngle
             def decodeData(data:bytes) -> float:
-                return unpack(data)[0] 
+                return unpack("<f", data)[0]
     
             transaction = I2CTransaction(
                 deviceAddress=self._Yaw_I2C_Address,
