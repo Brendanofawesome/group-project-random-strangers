@@ -3,11 +3,10 @@ from queue import Queue
 
 import sys
 from pathlib import Path
-from I2C_Driver.I2C_Handler import Jetson_I2C_Handler
+
 
 JETSON_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(JETSON_DIR))
-
 
 from I2C_Driver.I2C_Handler import (
     I2CTransaction,
@@ -162,4 +161,6 @@ def reset ():
     global fired
     fired=False
     print("[LAUNCHER] Fire state reset")
+
+
 
