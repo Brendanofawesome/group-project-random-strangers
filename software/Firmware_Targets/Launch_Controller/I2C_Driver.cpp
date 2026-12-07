@@ -1,17 +1,9 @@
 #include "I2C_Driver.h"
 
 #include <Arduino.h>
+#include <Wire.h>
 
 #include "config.h"
-
-#if defined(CONFIG_IDF_TARGET_ESP32C3) //use the custom hal that fixes repeated starts on the esp32c3
-    #include "../common/C3I2C_peripheral/c3_i2c_peripheral_include_helper.h"
-    #undef Wire
-    #define Wire C3Wire
-    #pragma message("Using ESP32-C3 Specific Fix for I2C")
-#else
-    #include <Wire.h>
-#endif
 
 namespace Launch_Controller {
 
@@ -19,10 +11,23 @@ volatile Event_Manager event_manager;
 volatile Controller_Registers I2C_Registers;
 
 static volatile uint8_t active_register_address = 0;
-static volatile uint32_t active_error_set = 0;
-static volatile uint8_t selected_error_id = 0;
+static uint32_t active_error_set = 0;
+static uint8_t selected_error_id = 0;
 static char selected_error_reason[ERROR_REASON_MAX_LENGTH + 1] = {};
-static volatile uint8_t selected_error_reason_length = 0;
+static uint8_t selected_error_reason_length = 0;
+
+static void print_i2c_byte(const char *operation, const uint8_t register_address, const uint8_t value) {
+    if (!DEBUG) return;
+
+    Serial.print("I2C ");
+    Serial.print(operation);
+    Serial.print(" register 0x");
+    if (register_address < 0x10) Serial.print("0");
+    Serial.print(register_address, HEX);
+    Serial.print(": 0x");
+    if (value < 0x10) Serial.print("0");
+    Serial.println(value, HEX);
+}
 
 static void rebuild_error_set() {
     uint32_t error_set = 0;
@@ -64,11 +69,6 @@ void dispatch_fault(const uint8_t fault_id) {
     synchronize_fault_state();
 }
 
-static void write_float(const float data, const uint8_t& offset){ //creates nonvolatile copy of float
-    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&data);
-    Wire.write(bytes + offset, sizeof(data) - offset);
-}
-
 bool initialize_i2c() {
     fault_manager.attach_master_fault_set_callback(synchronize_fault_state);
     fault_manager.attach_master_fault_clear_callback(synchronize_fault_state);
@@ -86,14 +86,14 @@ bool initialize_i2c() {
         return false;
     }
 
-    Wire.onReceive(receiveEvent);
-    Wire.onRequest(requestEvent);
-
     if (!Wire.begin(I2C_ADDRESS, SDA_PIN, SCL_PIN, I2C_FREQUENCY)) {
         if (DEBUG) Serial.println("I2C initialization failed");
         dispatch_fault(FAULT_I2C_INIT);
         return false;
     }
+
+    Wire.onReceive(receiveEvent);
+    Wire.onRequest(requestEvent);
 
     if (DEBUG) Serial.println("I2C initialized successfully...");
     return true;
@@ -109,6 +109,8 @@ void receiveEvent(const int howMany) {
     while (Wire.available()) {
         const uint8_t incoming_data = Wire.read();
         const uint8_t register_address = active_register_address;
+
+        print_i2c_byte("write", register_address, incoming_data);
 
         switch (register_address) {
             case I2C_ADDRESS_MAP::ERROR_ID:
@@ -159,96 +161,103 @@ void receiveEvent(const int howMany) {
 
 //I2C Controller read
 void requestEvent() {
+    uint8_t response = 0;
 
     switch (active_register_address) {
         case I2C_ADDRESS_MAP::READY:
-            Wire.write(I2C_Registers.ready);
+            response = I2C_Registers.ready;
             break;
 
         case I2C_ADDRESS_MAP::MASTER_ERROR:
-            Wire.write(I2C_Registers.master_error);
+            response = I2C_Registers.master_error;
             break;
 
         case I2C_ADDRESS_MAP::ERROR_SET_0:
-            Wire.write(static_cast<uint8_t>(active_error_set));
+            response = static_cast<uint8_t>(active_error_set);
             break;
         case I2C_ADDRESS_MAP::ERROR_SET_1:
-            Wire.write(static_cast<uint8_t>(active_error_set >> 8));
+            response = static_cast<uint8_t>(active_error_set >> 8);
             break;
         case I2C_ADDRESS_MAP::ERROR_SET_2:
-            Wire.write(static_cast<uint8_t>(active_error_set >> 16));
+            response = static_cast<uint8_t>(active_error_set >> 16);
             break;
         case I2C_ADDRESS_MAP::ERROR_SET_3:
-            Wire.write(static_cast<uint8_t>(active_error_set >> 24));
+            response = static_cast<uint8_t>(active_error_set >> 24);
             break;
 
         case I2C_ADDRESS_MAP::ERROR_ID:
-            Wire.write(selected_error_id);
+            response = selected_error_id;
             break;
 
         case I2C_ADDRESS_MAP::FLYWHEELS_ARMED:
-            Wire.write(I2C_Registers.flywheels_armed);
+            response = I2C_Registers.flywheels_armed;
             break;
 
         case I2C_ADDRESS_MAP::RPM_TARGET:
-            write_float(I2C_Registers.RPM_target, 0);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.RPM_target)[0];
             break;
         case I2C_ADDRESS_MAP::RPM_TARGET + 1:
-            write_float(I2C_Registers.RPM_target, 1);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.RPM_target)[1];
             break;
         case I2C_ADDRESS_MAP::RPM_TARGET + 2:
-            write_float(I2C_Registers.RPM_target, 2);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.RPM_target)[2];
             break;
         case I2C_ADDRESS_MAP::RPM_TARGET + 3:
-            write_float(I2C_Registers.RPM_target, 3);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.RPM_target)[3];
             break;
 
         case I2C_ADDRESS_MAP::LEFT_ACTUAL_RPM:
-            write_float(I2C_Registers.left_RPM_actual, 0);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.left_RPM_actual)[0];
             break;
         case I2C_ADDRESS_MAP::LEFT_ACTUAL_RPM + 1:
-            write_float(I2C_Registers.left_RPM_actual, 1);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.left_RPM_actual)[1];
             break;
         case I2C_ADDRESS_MAP::LEFT_ACTUAL_RPM + 2:
-            write_float(I2C_Registers.left_RPM_actual, 2);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.left_RPM_actual)[2];
             break;
         case I2C_ADDRESS_MAP::LEFT_ACTUAL_RPM + 3:
-            write_float(I2C_Registers.left_RPM_actual, 3);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.left_RPM_actual)[3];
             break;
 
         case I2C_ADDRESS_MAP::RIGHT_ACTUAL_RPM:
-            write_float(I2C_Registers.right_RPM_actual, 0);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.right_RPM_actual)[0];
             break;
         case I2C_ADDRESS_MAP::RIGHT_ACTUAL_RPM + 1:
-            write_float(I2C_Registers.right_RPM_actual, 1);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.right_RPM_actual)[1];
             break;
         case I2C_ADDRESS_MAP::RIGHT_ACTUAL_RPM + 2:
-            write_float(I2C_Registers.right_RPM_actual, 2);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.right_RPM_actual)[2];
             break;
         case I2C_ADDRESS_MAP::RIGHT_ACTUAL_RPM + 3:
-            write_float(I2C_Registers.right_RPM_actual, 3);
+            response = reinterpret_cast<const volatile uint8_t *>(&I2C_Registers.right_RPM_actual)[3];
             break;
 
         case I2C_ADDRESS_MAP::SOLENOID_ARMED:
-            Wire.write(I2C_Registers.solenoid_armed);
+            response = I2C_Registers.solenoid_armed;
             break;
 
         case I2C_ADDRESS_MAP::ERROR_REASON_LENGTH:
-            Wire.write(selected_error_reason_length);
+            response = selected_error_reason_length;
             break;
 
         case I2C_ADDRESS_MAP::ERROR_REASON_START:
             if (selected_error_reason_length == 0) {
-                Wire.write(0);
+                print_i2c_byte("read", active_register_address, response);
+                Wire.slaveWrite(&response, 1);
             } else {
-                Wire.write(reinterpret_cast<uint8_t *>(selected_error_reason), selected_error_reason_length);
+                if (DEBUG) {
+                    Serial.print("I2C read register 0x");
+                    Serial.print(active_register_address, HEX);
+                    Serial.print(": ");
+                    Serial.println(selected_error_reason);
+                }
+                Wire.slaveWrite(reinterpret_cast<uint8_t *>(selected_error_reason), selected_error_reason_length);
             }
             return;
-
-        default:
-            Wire.write(static_cast<uint8_t>(0xFF)); //unknown register
-            break;
     }
+
+    print_i2c_byte("read", active_register_address, response);
+    Wire.slaveWrite(&response, 1);
 }
 
 }; //namespace Flywheel Controller
