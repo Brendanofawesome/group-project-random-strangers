@@ -7,7 +7,7 @@ ADDR = 0x54
 TARGET_ANGLE = 0x01
 CURRENT_ANGLE = 0x05
 
-target = math.radians(5.0)
+target = math.radians(3.0)
 
 with SMBus(BUS) as bus:
     payload = bytes([TARGET_ANGLE]) + struct.pack("<f", target)
