@@ -7,10 +7,16 @@ from time import monotonic
 import tkinter as tk
 from tkinter import ttk
 
-if __package__:
-    from .controller_backend import Demo, Hardware, I2C_BUS, finite
-else:
-    from controller_backend import Demo, Hardware, I2C_BUS, finite
+if not __package__:
+    from pathlib import Path
+    import sys
+
+    package_dir = Path(__file__).resolve().parent
+    repo_root = package_dir.parents[5]
+    sys.path.insert(0, str(repo_root))
+    __package__ = ".".join(package_dir.relative_to(repo_root).parts)
+
+from .controller_backend import Demo, Hardware, I2C_BUS, finite
 
 logger = logging.getLogger(__name__)
 
