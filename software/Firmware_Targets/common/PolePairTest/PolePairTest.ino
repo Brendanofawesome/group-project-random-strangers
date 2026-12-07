@@ -81,7 +81,7 @@ void setup() {
     Serial.println("Set the SPI pins, PWM pins, and motor supply voltage at the top of the sketch.");
     return;
   }
-  delay(500)
+  delay(500);
   Serial.println("Starting Up!");
 
   SPI.begin(kSck, kMiso, kMosi, kChipSelect);
