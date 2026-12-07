@@ -162,7 +162,7 @@ void updateMotorControl() {
 // GET CURRENT ANGLE
 // ======================================
 float getMotorCurrentAngle() {
-    return _normalizeAngle(motor.shaft_angle);
+    return motor.shaft_angle;
 }
 
 // ======================================
