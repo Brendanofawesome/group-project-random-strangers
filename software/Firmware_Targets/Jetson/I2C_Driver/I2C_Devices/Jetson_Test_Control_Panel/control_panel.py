@@ -80,7 +80,7 @@ class ControlPanel(tk.Tk):
         style.configure("Horizontal.TScale", background="#1f2937", troughcolor="#111827")
 
     def _button(self, parent, text, command, group=None, **grid):
-        button = ttk.Button(parent, text=text, command=command, takefocus=False)
+        button = ttk.Button(parent, text=text, command=command)
         button.grid(**grid)
         if group is not None:
             group.append(button)
