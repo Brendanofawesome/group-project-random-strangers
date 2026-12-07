@@ -1,6 +1,6 @@
 #pragma once
 
-#include <simpleFOC.h>
+#include <SimpleFOC.h>
 #include <SimpleFOCAutoTune.h>
 
 
