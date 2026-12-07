@@ -110,7 +110,7 @@ class Hardware:
         g, launch = self.gimbal, self.launch
         for axis, address in (("yaw", YAW_ADDRESS), ("pitch", PITCH_ADDRESS)):
             available, ready, values = self._read_device(
-                axis, address, g, axis.upper() + "_Ready", ("read_current_" + axis, "read_target_" + axis),
+                axis, address, g, axis.upper() + "_Ready", ("readCurrent" + axis.capitalize(), "read_target_" + axis),
                 lambda result: tuple(degrees(finite(value)) for value in result),
             )
             setattr(state, axis + "_available", available)
