@@ -46,7 +46,7 @@ def percent_value(value):
 class Hardware:
     def __init__(self):
         # Import lazily so --demo needs only Python and Tkinter.
-        from I2C_Handler import Jetson_I2C_Handler
+        from ...I2C_Handler import Jetson_I2C_Handler
 
         self._handler = Jetson_I2C_Handler(I2C_BUS, doErrorChecking=False)
         self.gimbal = self.launch = None
@@ -71,14 +71,14 @@ class Hardware:
         # Driver setup failures are local too; still attempt the other driver.
         if self.gimbal is None:
             try:
-                from Jetson_Gimbal_Controller_Driver import GimbalControllerDriver
+                from ..Jetson_Gimbal_Controller_Driver import GimbalControllerDriver
                 self.gimbal = GimbalControllerDriver(self._handler, YAW_ADDRESS=YAW_ADDRESS, PITCH_ADDRESS=PITCH_ADDRESS)
             except Exception as error:
                 self._device_failed("yaw", YAW_ADDRESS, error)
                 self._device_failed("pitch", PITCH_ADDRESS, error)
         if self.launch is None:
             try:
-                from Jetson_Flywheel_Controller_Driver import FlywheelControllerDriver
+                from ..Jetson_Flywheel_Controller_Driver import FlywheelControllerDriver
                 self.launch = FlywheelControllerDriver(self._handler, I2C_Address=LAUNCHER_ADDRESS)
             except Exception as error:
                 self._device_failed("launcher", LAUNCHER_ADDRESS, error)
@@ -110,7 +110,7 @@ class Hardware:
         g, launch = self.gimbal, self.launch
         for axis, address in (("yaw", YAW_ADDRESS), ("pitch", PITCH_ADDRESS)):
             available, ready, values = self._read_device(
-                axis, address, g, axis.upper() + "_Ready", ("read_current_" + axis, "read_target_" + axis),
+                axis, address, g, axis.upper() + "_Ready", ("readCurrent" + axis.capitalize(), "read_target_" + axis),
                 lambda result: tuple(degrees(finite(value)) for value in result),
             )
             setattr(state, axis + "_available", available)

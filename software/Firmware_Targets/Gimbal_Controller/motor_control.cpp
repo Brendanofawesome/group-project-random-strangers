@@ -68,6 +68,7 @@ bool initializeMotorControl(Sensor* sensor, Commander* commander) {
     if(IS_PITCH){
         motor.velocity_limit = pitch_velocity_limit;
         motor.P_angle.P = pitch_P_angle_P;
+        motor.P_angle.I = pitch_P_angle_I;
         motor.PID_velocity.P = pitch_PID_velocity_P;
         motor.PID_velocity.I = pitch_PID_velocity_I;
         motor.PID_velocity.D = pitch_PID_velocity_D;
@@ -162,7 +163,7 @@ void updateMotorControl() {
 // GET CURRENT ANGLE
 // ======================================
 float getMotorCurrentAngle() {
-    return _normalizeAngle(motor.shaft_angle);
+    return motor.shaft_angle;
 }
 
 // ======================================

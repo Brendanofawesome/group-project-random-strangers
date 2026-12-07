@@ -7,6 +7,15 @@ from time import monotonic
 import tkinter as tk
 from tkinter import ttk
 
+if not __package__:
+    from pathlib import Path
+    import sys
+
+    package_dir = Path(__file__).resolve().parent
+    repo_root = package_dir.parents[5]
+    sys.path.insert(0, str(repo_root))
+    __package__ = ".".join(package_dir.relative_to(repo_root).parts)
+
 from .controller_backend import Demo, Hardware, I2C_BUS, finite
 
 logger = logging.getLogger(__name__)
@@ -71,7 +80,7 @@ class ControlPanel(tk.Tk):
         style.configure("Horizontal.TScale", background="#1f2937", troughcolor="#111827")
 
     def _button(self, parent, text, command, group=None, **grid):
-        button = ttk.Button(parent, text=text, command=command, takefocus=False)
+        button = ttk.Button(parent, text=text, command=command)
         button.grid(**grid)
         if group is not None:
             group.append(button)

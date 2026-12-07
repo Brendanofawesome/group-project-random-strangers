@@ -334,7 +334,7 @@ esp_err_t c3local_i2cSlaveInit(uint8_t num, int sda, int scl, uint16_t slaveID, 
   perimanSetBusDeinit(ESP32_BUS_TYPE_I2C_SLAVE_SCL, i2cSlaveDetachBus);
 
   if (!perimanClearPinBus(sda) || !perimanClearPinBus(scl)) {
-    return false;
+    return ESP_FAIL;
   }
 
   log_i("Initializing I2C Slave: sda=%d scl=%d freq=%" PRIu32 ", addr=0x%x", sda, scl, frequency, slaveID);

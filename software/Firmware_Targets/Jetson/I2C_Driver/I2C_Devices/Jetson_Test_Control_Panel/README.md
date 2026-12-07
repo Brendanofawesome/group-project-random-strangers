@@ -4,11 +4,17 @@ A compact Tkinter panel using the supplied Jetson drivers. Requires Python 3.10+
 
 ## Run on the Jetson
 
-Extract the folder, open a terminal in it, and install the dependency:
+Run from the full repository checkout so the panel can use the existing I2C handler and drivers. From the repository root:
 
 ```bash
-python3 -m pip install -r requirements.txt
-python3 control_panel.py
+cd software/Firmware_Targets/Jetson/I2C_Driver/I2C_Devices
+python3 Jetson_Test_Control_Panel/control_panel.py
+```
+
+The panel also supports module execution:
+
+```bash
+PYTHONPATH=../../../../.. python3 -m software.Firmware_Targets.Jetson.I2C_Driver.I2C_Devices.Jetson_Test_Control_Panel.control_panel
 ```
 
 Click **Connect** to use I2C bus **1**. Your user must have access to `/dev/i2c-1`. Tkinter must be installed; on Ubuntu it is provided by `python3-tk`.
@@ -18,7 +24,7 @@ The controller addresses are fixed: **Pitch 0x55**, **Yaw 0x54**, **Launcher 0x6
 To preview the panel without hardware or smbus2:
 
 ```bash
-python3 control_panel.py --demo
+python3 Jetson_Test_Control_Panel/control_panel.py --demo
 ```
 
 ## Controls
@@ -37,7 +43,7 @@ Actual flywheel RPM is unavailable on this hardware. The panel does not read RPM
 
 All I2C work runs outside Tkinter's UI thread. Readouts refresh about five times per second. Yaw, pitch, and the launcher are checked independently. An ACK failure shows **Not connected** for that specific device and greys out its commands while the others remain usable. Missing devices are checked again during polling; their controls recover automatically after they respond and become ready. A responding controller that is still initializing shows **Starting**. General bus or unexpected communication failures still show an error and disable ordinary controls until communication recovers.
 
-Errors keep their short GUI status messages and also print full Python tracebacks to the terminal on stderr, including connection, polling, control, and shutdown failures. Each failed launch-stop command prints its original traceback before the combined failure is reported. Run with `python3 control_panel.py` from an open terminal (or `python control_panel.py` from Windows cmd) to see the output. To save terminal errors, use `python3 control_panel.py 2>errors.log`.
+Errors keep their short GUI status messages and also print full Python tracebacks to the terminal on stderr, including connection, polling, control, and shutdown failures. Each failed launch-stop command prints its original traceback before the combined failure is reported. Run from an open terminal to see the output. To save terminal errors, use `python3 Jetson_Test_Control_Panel/control_panel.py 2>errors.log`.
 
 A missing device prints its original ACK-failure traceback once when detected, rather than repeating it at every poll. Another traceback is printed if that device recovers and later disconnects again.
 
@@ -59,19 +65,13 @@ The drivers retain their existing register-map loading paths (`../../../Gimbal_C
 Runtime options:
 
 ```bash
-python3 control_panel.py --help
-python3 control_panel.py --demo
+python3 Jetson_Test_Control_Panel/control_panel.py --help
+python3 Jetson_Test_Control_Panel/control_panel.py --demo
 ```
 
 The firmware's `SDA_PIN`, `SCL_PIN`, and `I2C_FREQUENCY` describe the microcontroller configuration. The Jetson chooses its pins and clock through Linux/device-tree configuration; this panel opens `/dev/i2c-1`.
 
-Keep the bundled Python files together. They include copies of your drivers with these corrections:
-
-- A separate completion event for every transaction.
-- Correct worker start, read validation, completion on errors, and shutdown ordering.
-- Correct `smbus2.i2c_msg.write/read`, single-byte register prefixes, and received-byte extraction.
-- Local imports and optional per-instance register maps instead of loading firmware headers during import.
-- Gimbal measured-angle read methods and independent yaw/pitch target setters, so one axis can operate while the other is missing.
+The panel imports the shared I2C handler and controller drivers from their existing packages; it does not require copied driver files.
 
 The bundled grabber supports the literal integer macros, `constexpr` integers, and `enum I2C_ADDRESS_MAP` used in the attached config. It does not execute arbitrary C++ expressions. The original driver method names and little-endian float format are retained.
 
