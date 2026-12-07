@@ -169,7 +169,7 @@ void loop() {
     if(DEBUG){
         const float previousTarget = getMotorTargetAngle();
         commander.run(Serial);
-        if(previousTarget != getMotorTargetAngle() && getMotor()->controller == MotionControlType::angle || getMotor()->controller == MotionControlType::angle_nocascade){
+        if(previousTarget != getMotorTargetAngle() && (getMotor()->controller == MotionControlType::angle || getMotor()->controller == MotionControlType::angle_nocascade)){
             setRelativeTargetAngle(getMotorTargetAngle()); //make commander angle relative
             if(DEBUG) Serial.printf("New target angle: %.4f radians\n", getMotorTargetAngle());
         }
@@ -177,7 +177,7 @@ void loop() {
 
     // Update the target angle
     float new_target_angle = getI2CTargetAngle();
-    if(std::isfinite(new_target_angle) && new_target_angle != last_target_angle && getMotor()->controller == MotionControlType::angle || getMotor()->controller == MotionControlType::angle_nocascade) {
+    if(std::isfinite(new_target_angle) && new_target_angle != last_target_angle && (getMotor()->controller == MotionControlType::angle || getMotor()->controller == MotionControlType::angle_nocascade)) {
         setRelativeTargetAngle(new_target_angle);
         if(DEBUG) Serial.printf("New target angle: %.4f radians, offset to %.4f radians\n", new_target_angle, getMotorTargetAngle());
     }
