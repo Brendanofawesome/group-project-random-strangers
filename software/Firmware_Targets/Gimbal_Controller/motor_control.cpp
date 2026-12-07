@@ -87,6 +87,31 @@ bool initializeMotorControl() {
 // ======================================
 // UPDATE SENSOR MEASUREMENT
 // ======================================
+void updateMotorControl() {
+    #ifdef useTrapezoidalPlanner
+        static uint8_t downsample_counter = 0;
+        if(downsample_counter++ == 10){
+            float new_target = planner.run();
+
+            //feedforward velocity
+            static uint32_t previous_planner_time = micros();
+            uint32_t dt = micros() - previous_planner_time;
+            previous_planner_time = micros();
+            if(dt > 0.0f && dt < 250000UL){ //250,000 microseconds = 0.25 seconds
+                motor.feed_forward_velocity = (new_target - motor.target) / (dt * 0.000001f); 
+            } else {
+                motor.feed_forward_velocity = 0.0f;
+            }
+            
+            downsample_counter = 0;
+            motor.target = new_target;
+        }
+    #endif
+
+    // Update the motor control system
+    motor.loopFOC();
+    motor.move();
+}
 
 void updateMotorControl() {
 
