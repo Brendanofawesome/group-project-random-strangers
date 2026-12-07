@@ -1,8 +1,8 @@
 #include <SimpleFOC.h>
 #include <SPI.h>
 #include <cmath>
-#include "..\..\Gimbal_Controller\MT6816.h"
-#include "..\..\Gimbal_Controller\MT6816.cpp"
+#include "../../Gimbal_Controller/MT6816.h"
+#include "../../Gimbal_Controller/MT6816.cpp"
 
 constexpr int kSck = 0;
 constexpr int kMiso = 1;
