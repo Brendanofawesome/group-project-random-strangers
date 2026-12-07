@@ -122,19 +122,31 @@ class GimbalControllerDriver:
             self._I2C_Handler.submitTransaction(pitch_transaction)
             return I2CResult(pitch_transaction, decode_data)
 
-    def read_current_yaw(self) -> I2CResult[float]:
-        """Read the measured yaw in radians, rather than the target."""
-        return self._read_current(self._Yaw_I2C_Address)
+    #i need a function that returns current angle to screencapGrabber; just going to try to adapt some of hte above code into what I might need
+    # - EH
 
-    def read_current_pitch(self) -> I2CResult[float]:
-        """Read the measured pitch in radians, rather than the target."""
-        return self._read_current(self._Pitch_I2C_Address)
+    def readCurrentPitch (self) -> I2CResult[float]:
+        def decodeData(data:bytes) -> float:
+            return unpack(data)[0] 
 
-    def _read_current(self, address: int) -> I2CResult[float]:
         transaction = I2CTransaction(
-            deviceAddress=address,
-            registerAddress=self._register_map["CURRENT_ANGLE"],
-            readCount=4,
+            deviceAddress=self._Pitch_I2C_Address,
+            registerAddress=gimbalControllerRegisterMap["CURRENT_ANGLE"],
+            readCount=4 #something related to I2C, im not really sure what it does but its needed? check later.
         )
+
         self._I2C_Handler.submitTransaction(transaction)
-        return I2CResult(transaction, lambda data: unpack("<f", data)[0])
+        return I2CResult(transaction,decodeData)
+
+    def readCurrentYaw (self) -> I2CResult[float]: #the same exact thing to return Yaw angle as pitchAngle
+            def decodeData(data:bytes) -> float:
+                return unpack(data)[0] 
+    
+            transaction = I2CTransaction(
+                deviceAddress=self._Yaw_I2C_Address,
+                registerAddress=gimbalControllerRegisterMap["CURRENT_ANGLE"],
+                readCount=4 #something related to I2C, im not really sure what it does but its needed? check later.
+            )
+    
+            self._I2C_Handler.submitTransaction(transaction)
+            return I2CResult(transaction,decodeData)

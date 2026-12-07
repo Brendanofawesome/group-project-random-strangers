@@ -7,8 +7,8 @@ PROCESSING_LATENCY = 0.039       # current measured pipeline delay
 
 
 LAUNCHER_POSITION = numpy.array([
-    0.400,
-    0.351,
+    0.0,
+    0.0,
     0.0
 ], dtype=numpy.float64)
 
@@ -176,7 +176,7 @@ class BallKalman:
         if dt <= 0:
             return None
 
-        print(f"dt={dt:.3f}s")
+       # print(f"dt={dt:.3f}s")
 
         if dt > self.maxTrackingGap:
             print(

@@ -1,6 +1,15 @@
 import math
 from queue import Queue
 
+import sys
+from pathlib import Path
+
+TESTMODE = True #for testing the pipeline w/o physical camera inputs. 
+
+JETSON_DIR = Path(__file__).resolve().parent.parent
+
+sys.path.insert(0, str(JETSON_DIR))
+
 from I2C_Driver.I2C_Handler import (
     I2CTransaction,
     Jetson_I2C_Handler,
@@ -11,13 +20,28 @@ from I2C_Driver.I2C_Devices.Jetson_Flywheel_Controller_Driver import (
     FlywheelControllerDriver
 )
 
-#IF CAMERA IS OFFSET FROM TURRET, NEW MATH NEEDS TO BE DONE!!!!!!!
+from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
+    GimbalControllerDriver
+)
+
+YAW_ADDRESS = 0x54
+PITCH_ADDRESS = 0x55
+
+i2cHandler = Jetson_I2C_Handler(1)
+i2cHandler.startDriverThread()
+
+gimbalDriver = GimbalControllerDriver(
+    i2cHandler,
+    YAW_ADDRESS,
+    PITCH_ADDRESS
+)
+
 def get_coords(x, y, z) : #probably don't touch this 
 
     #recieves inctercpt coords from projectileMotion
 
-    print("recieved: ")
-    print(f"x={x:.3f}, y={y:.3f}, z={z:.3f}")
+  #  print("recieved: ")
+    #print(f"x={x:.3f}, y={y:.3f}, z={z:.3f}")
 
     yawRadians = math.atan2(
         x,
@@ -71,10 +95,14 @@ angleTolerance = math.radians(1.0)
 def gimbalTARGET ( 
     targetYaw, 
     targetPitch, 
-    currentYaw, 
-    currentPitch
+    currentYaw = None,
+    currentPitch = None
 ): 
 
+    if TESTMODE: 
+    #    print("[TEST] Simulating gimbal at target")
+        currentYaw = targetYaw
+        currentPitch = targetPitch
     return (
         abs(targetYaw - currentYaw) <= angleTolerance
         and 
@@ -83,14 +111,33 @@ def gimbalTARGET (
 
 fired = False
 
-def fire(flywheelDriver: FlywheelControllerDriver):
+def fire(): #flywheelDriver import here prveiously
     global fired
 
     if fired:
         return False
 
-    flywheelDriver.fireSolenoid().result()
+    flywheelDriver.fireSolenoid
+    print("[LAUNCHER] FIRE command sent")
 
     fired = True
     return True
+
+def setGimbalTarget(yaw, pitch):
+    return gimbalDriver.set_target_angles(
+        yaw,
+        pitch
+    )
+
+
+def getCurrentGimbalAngles():
+    currentYaw = gimbalDriver.readCurrentYaw().result()
+    currentPitch = gimbalDriver.readCurrentPitch().result()
+
+    return currentYaw, currentPitch
+
+def reset ():
+    global fired
+    fired=False
+    print("[LAUNCHER] Fire state reset")
 
