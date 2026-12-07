@@ -29,7 +29,7 @@ static void halt_on_initialization_error() {
 void setup() {
     if (DEBUG) {
         Serial.begin(115200);
-        delay(500);
+        //delay(500);
 
         Serial.println("DShotRMT Flywheel and ESC Controller");
         Serial.println("Motors and solenoid off");
