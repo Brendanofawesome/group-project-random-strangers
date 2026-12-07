@@ -1,9 +1,9 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <SimpleFOC.h>
-#include "..\..\Gimbal_Controller\MT6816.h"
-#include "..\..\Gimbal_Controller\MT6816.cpp"
-#include "..\..\Gimbal_Controller\config.h"
+#include "../../Gimbal_Controller/MT6816.h"
+#include "../../Gimbal_Controller/MT6816.cpp"
+#include "../../Gimbal_Controller/config.h"
 
 MT6816_custom sensor(HALL_SENSOR_CS_PIN, 600000);  //1 MHz SPI clock.
 
