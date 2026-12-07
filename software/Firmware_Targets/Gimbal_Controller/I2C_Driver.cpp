@@ -1,28 +1,34 @@
+#include <Arduino.h>
+#include <cstring>
+#include <cmath>
 
 #include "I2C_Driver.h"
 #include "config.h"
-#include <Arduino.h>
-#include <Wire.h>
-#include <cstring>
-#include <cmath>
+
+#if defined(CONFIG_IDF_TARGET_ESP32C3) //use the custom hal that fixes repeated starts on the esp32c3
+    #include "../common/C3I2C_peripheral/c3_i2c_peripheral_include_helper.h"
+    #undef Wire
+    #define Wire C3Wire
+    #pragma message("Using ESP32-C3 Specific Fix for I2C")
+#else
+    #include <Wire.h>
+#endif
 
 // Implementation of the I2C driver functions
 // Initialize I2C: Configure its device address and register callbacks
 // Receive data: Process register selections and writes from Jetson
 // Send data: Return requested register values to Jetson
 
-// Variables to store register data
+// Variables to store register data=-
+static bool ready = 0;
 static float currentAngle = 0.0f;
 static float targetAngle = 0.0f;
-static uint8_t controllerStatus = 0;
 
 // Register currently selected by Jetson
-static uint8_t selectedRegister =
-    I2C_ADDRESS_MAP::READY;
+static uint8_t selectedRegister = I2C_ADDRESS_MAP::READY;
 
 // Protect shared variables accessed by different ESP32 tasks
-static portMUX_TYPE registerMutex =
-    portMUX_INITIALIZER_UNLOCKED;
+static portMUX_TYPE registerMutex = portMUX_INITIALIZER_UNLOCKED;
 
 // Ensure float is exactly 4 bytes
 static_assert(sizeof(float) == 4, "Expected 4-byte float");
@@ -30,12 +36,14 @@ static_assert(sizeof(float) == 4, "Expected 4-byte float");
 
 // Callback: Jetson WRITES to ESP32
 static void receiveEvent(int numBytes) {
+    //Serial.printf("I2C Write Recieved\n");
 
     // Make sure at least one byte was received
     if (numBytes < 1) return;
 
     // First byte is the register address
     uint8_t reg = Wire.read();
+    //Serial.printf("I2C Write for %02x\n", reg);
     numBytes--;
 
     // Store which register Jetson selected
@@ -48,8 +56,7 @@ static void receiveEvent(int numBytes) {
     if (numBytes == 0) return;
 
     // Check if Jetson is writing to TARGET_ANGLE
-    if (reg == I2C_ADDRESS_MAP::TARGET_ANGLE &&
-        numBytes == sizeof(float)) {
+    if (reg == I2C_ADDRESS_MAP::TARGET_ANGLE && numBytes == sizeof(float)) {
 
         uint8_t bytes[4];
 
@@ -79,25 +86,15 @@ static void receiveEvent(int numBytes) {
 
 // Callback: Jetson READS from ESP32
 static void requestEvent() {
+    //Serial.printf("I2C Write Recieved for %02x\n", selectedRegister);
 
     // Take a consistent snapshot of the selected register
-    uint8_t reg;
-    float angleSnapshot = 0.0f;
-    uint8_t readySnapshot = 0;
-
     portENTER_CRITICAL(&registerMutex);
+    float currentAngleSnapshot = currentAngle;
+    float targetAngleSnapshot = targetAngle;
+    uint8_t readySnapshot = ready;
 
-    reg = selectedRegister;
-
-    if (reg == I2C_ADDRESS_MAP::CURRENT_ANGLE) {
-        angleSnapshot = currentAngle;
-    }
-    else if (reg == I2C_ADDRESS_MAP::TARGET_ANGLE) {
-        angleSnapshot = targetAngle;
-    }
-    else if (reg == I2C_ADDRESS_MAP::READY) {
-        readySnapshot = ready;
-    }
+    uint8_t reg = selectedRegister;
 
     portEXIT_CRITICAL(&registerMutex);
 
@@ -105,21 +102,31 @@ static void requestEvent() {
     switch (reg) {
 
         case I2C_ADDRESS_MAP::CURRENT_ANGLE:
-
             // Send 4 bytes containing currentAngle
-            Wire.write(
-                (const uint8_t*)&angleSnapshot,
-                sizeof(angleSnapshot)
-            );
+            Wire.write((const uint8_t*)&currentAngleSnapshot, sizeof(currentAngleSnapshot));
+            break;
+        case I2C_ADDRESS_MAP::CURRENT_ANGLE + 1:
+            Wire.write((const uint8_t*)&currentAngleSnapshot + 1, sizeof(currentAngleSnapshot) - 1);
+            break;
+        case I2C_ADDRESS_MAP::CURRENT_ANGLE + 2:
+            Wire.write((const uint8_t*)&currentAngleSnapshot + 2, sizeof(currentAngleSnapshot) - 2);
+            break;
+        case I2C_ADDRESS_MAP::CURRENT_ANGLE + 3:
+            Wire.write((const uint8_t*)&currentAngleSnapshot + 3, sizeof(currentAngleSnapshot) - 3);
             break;
 
         case I2C_ADDRESS_MAP::TARGET_ANGLE:
-
             // Send the stored target angle as 4 bytes
-            Wire.write(
-                (const uint8_t*)&angleSnapshot,
-                sizeof(angleSnapshot)
-            );
+            Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot));
+            break;
+        case I2C_ADDRESS_MAP::TARGET_ANGLE + 1:
+            Wire.write((const uint8_t*)&targetAngleSnapshot + 1, sizeof(targetAngleSnapshot) - 1);
+            break;
+        case I2C_ADDRESS_MAP::TARGET_ANGLE + 2:
+            Wire.write((const uint8_t*)&targetAngleSnapshot + 2, sizeof(targetAngleSnapshot) - 2);
+            break;
+        case I2C_ADDRESS_MAP::TARGET_ANGLE + 3:
+            Wire.write((const uint8_t*)&targetAngleSnapshot + 3, sizeof(targetAngleSnapshot) - 3);
             break;
 
         case I2C_ADDRESS_MAP::READY:
@@ -148,7 +155,7 @@ bool initialize_i2c() {
 
     // Initialize I2C using config.h settings
     return Wire.begin(
-        (uint8_t)I2C_ADDRESS,
+        IS_PITCH ? PITCH_I2C_ADDRESS : YAW_I2C_ADDRESS,
         SDA_PIN,
         SCL_PIN,
         I2C_FREQUENCY
@@ -156,8 +163,7 @@ bool initialize_i2c() {
 }
 
 // Update current angle from the sensor
-void setCurrentAngle(float angle) {
-
+void setI2CCurrentAngle(const float& angle) {
     // Only store valid angle measurements
     if (!std::isfinite(angle)) return;
 
@@ -166,22 +172,21 @@ void setCurrentAngle(float angle) {
     portEXIT_CRITICAL(&registerMutex);
 }
 
-
-// Get the latest stored current angle
-float getCurrentAngle() {
-
-    float angle;
-
+float getI2CTargetAngle() {
     portENTER_CRITICAL(&registerMutex);
-    angle = currentAngle;
+    float angle = targetAngle;
     portEXIT_CRITICAL(&registerMutex);
-
     return angle;
 }
 
-// Update the initialization-ready bit
-void setReady(bool value) {
+void setI2CTargetAngle(const float& angle){
     portENTER_CRITICAL(&registerMutex);
-    ready = value ? 1 : 0;
+    targetAngle = angle;
+    portEXIT_CRITICAL(&registerMutex);
+}
+
+void setReady(bool readyValue) {
+    portENTER_CRITICAL(&registerMutex);
+    ready = readyValue;
     portEXIT_CRITICAL(&registerMutex);
 }

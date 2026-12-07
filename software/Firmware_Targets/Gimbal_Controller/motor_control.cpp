@@ -4,118 +4,198 @@
 
 
 #include "motor_control.h"
-#include "hall_sensor.h"
 
 #include <Arduino.h>
-#include <SimpleFOC.h>
 #include <math.h>
+#include <string.h>
 
 
 // ======================================
-// ORIGINAL MOTOR CONFIGURATION
+// MOTOR CONFIGURATION
 // ======================================
 
-// 15 pole pairs
-// 14.6 ohm phase resistance
-// 15 KV rating
-static BLDCMotor motor(15, 14.6f, 15.0f);
+static BLDCMotor motor = IS_PITCH ? BLDCMotor(11, 4.15f, 30.0f) : BLDCMotor(15, 14.6f, 15.0f);
 
 // SimpleFOC Mini:
-// PWM A = 18
-// PWM B = 19
-// PWM C = 4
-// ENABLE = 21
-static BLDCDriver3PWM driver(18, 19, 4, 21);
+static BLDCDriver3PWM driver(PWM_A_PIN, PWM_B_PIN, PWM_C_PIN, ENABLE_PIN);
 
-// Connect Hall calculation to SimpleFOC
-static GenericSensor sensor(readHallAngle);
+//planner
+#ifdef useTrapezoidalPlanner
+    #include <SimpleFOCDrivers.h>
+    #include "utilities/trapezoids/TrapezoidalPlanner.h"
 
-// Sensor-monitoring readiness
-static bool monitoringReady = false;
+    TrapezoidalPlanner planner( IS_PITCH ? pitch_velocity_limit : yaw_velocity_limit,
+                                IS_PITCH ? pitch_motion_acceleration : yaw_motion_acceleration, 
+                                IS_PITCH ? pitch_motion_deceleration : yaw_motion_deceleration);
+#endif
+
+
+//commander interface
+Commander* commanderPTR;
+void doMotor(char* cmd) { 
+    if(commanderPTR != nullptr){
+        #ifdef useTrapezoidalPlanner
+            if ((cmd[0] == '-' || cmd[0] == '+' || cmd[0] == '.' || isDigit(cmd[0]))) {
+                float target = 0.0f;
+                commanderPTR->scalar(&target, cmd); 
+                planner.setTarget(target);
+                return;
+            }
+        #endif
+        commanderPTR->motor(&motor, cmd); 
+    }
+}
 
 // ======================================
-// INITIALIZE SENSOR MONITORING
+// INITIALIZE simpleFOC motor control system
 // ======================================
 
-bool initializeMotorControl() {
-
-    monitoringReady = false;
+bool initializeMotorControl(Sensor* sensor, Commander* commander) {
+    if (sensor == nullptr) return false;
+    driver.voltage_power_supply = 24;
+    driver.pwm_frequency = 22000; //22kHz
 
     // Set the intended SimpleFOC control modes
     motor.controller = MotionControlType::angle;
-    motor.torque_controller =
-        TorqueControlType::voltage;
+    motor.torque_controller = TorqueControlType::voltage;
+    motor.foc_modulation = FOCModulationType::SpaceVectorPWM;
 
-    motor.foc_modulation =
-        FOCModulationType::SpaceVectorPWM;
+    // configuration parameters
+    motor.voltage_limit = IS_PITCH ? pitch_voltage_limit : yaw_voltage_limit;
+    motor.voltage_sensor_align = 6.0f;
+    motor.current_limit = 1.25f;
 
-    // Original configuration parameters
-    motor.voltage_limit = 2.0f;
-    motor.velocity_limit = 2.0f;
+    if(IS_PITCH){
+        motor.velocity_limit = pitch_velocity_limit;
+        motor.P_angle.P = pitch_P_angle_P;
+        motor.P_angle.I = pitch_P_angle_I;
+        motor.PID_velocity.P = pitch_PID_velocity_P;
+        motor.PID_velocity.I = pitch_PID_velocity_I;
+        motor.PID_velocity.D = pitch_PID_velocity_D;
+        motor.LPF_angle.Tf = pitch_LPF_angle;
+        motor.LPF_velocity.Tf = pitch_LPF_velocity;
+        motor.P_angle.output_ramp = pitch_P_angle_output_ramp;
+        motor.P_angle.D = pitch_P_angle_D;
 
-    motor.P_angle.P = 10.0f;
+        #ifdef pitch_zero_electrical_angle
+            motor.zero_electric_angle = pitch_zero_electrical_angle;
+        #endif
+        #ifdef pitch_sensor_direction
+            motor.sensor_direction = pitch_sensor_direction;
+        #endif
+    } else if (IS_YAW){
+        motor.velocity_limit = yaw_velocity_limit;
+        motor.P_angle.P = yaw_P_angle_P;
+        motor.PID_velocity.P = yaw_PID_velocity_P;
+        motor.PID_velocity.I = yaw_PID_velocity_I;
+        motor.PID_velocity.D = yaw_PID_velocity_D;
+        motor.LPF_angle.Tf = yaw_LPF_angle;
+        motor.LPF_velocity.Tf = yaw_LPF_velocity;
+        motor.P_angle.output_ramp = yaw_P_angle_output_ramp;
+        motor.P_angle.D = yaw_P_angle_D;
+    } else return false;
 
-    motor.PID_velocity.P = 0.2f;
-    motor.PID_velocity.I = 20.0f;
-    motor.PID_velocity.D = 0.0f;
 
-    motor.LPF_velocity.Tf = 0.01f;
-    motor.P_angle.output_ramp = 100.0f;
+    //connect sensor object to motor object
+    motor.linkSensor(sensor);
 
-    // Connect sensor object to motor object
-    motor.linkSensor(&sensor);
-
-    // Connect driver object to motor object
+    //connect driver object to motor object
     motor.linkDriver(&driver);
 
-    // Initialize ONLY the sensor interface
-    sensor.init();
-
-    // Read initial position
-    sensor.update();
-
-    float angle = sensor.getAngle();
-
-    if (!isfinite(angle)) {
+    //initialize the driver hardware
+    if (!driver.init()) {
         return false;
     }
 
-    monitoringReady = true;
+    if (!motor.init()) {
+        driver.disable();
+        return false;
+    }
+
+    if (!motor.initFOC()) {
+        motor.disable();
+        return false;
+    }
+
+    commanderPTR = commander;
+    if(commander != nullptr){
+        commander->add('M', doMotor, "Yaw Motor");
+    }
+
+    //connect planner to motor if trapezoidal planner is used
+    #ifdef useTrapezoidalPlanner
+        planner.linkMotor(motor);
+    #endif
+
     return true;
 }
 
 // ======================================
-// UPDATE SENSOR MEASUREMENT
+// UPDATE simpleFOC motor control system
 // ======================================
-
 void updateMotorControl() {
+    #ifdef useTrapezoidalPlanner
+        static uint8_t downsample_counter = 0;
+        if(downsample_counter++ == 10){
+            float new_target = planner.run();
 
-    if (!monitoringReady) {
+            //feedforward velocity
+            static uint32_t previous_planner_time = micros();
+            uint32_t dt = micros() - previous_planner_time;
+            previous_planner_time = micros();
+            if(dt > 0.0f && dt < 0.5f){
+                motor.feed_forward_velocity = (new_target - motor.target) / (dt * 0.000001f);
+            } else {
+                motor.feed_forward_velocity = 0.0f;
+            }
+            
+            downsample_counter = 0;
+            motor.target = new_target;
+        }
+    #endif
+
+    // Update the motor control system
+    motor.loopFOC();
+    motor.move();
+}
+
+// ======================================
+// GET CURRENT ANGLE
+// ======================================
+float getMotorCurrentAngle() {
+    return motor.shaft_angle;
+}
+
+// ======================================
+// SET TARGET ANGLE
+// ======================================
+void setMotorTargetAngle(const float& angle) {
+    if(isfinite(angle)) {
+        #ifdef useTrapezoidalPlanner
+            planner.setTarget(angle);
+        #else
+            motor.target = angle;
+        #endif
+    } else {
+        if(DEBUG) Serial.println("Received non-finite target angle, ignoring.");
         return;
     }
-
-    // Updates GenericSensor measurement
-    // No motor PWM is generated
-    sensor.update();
 }
 
 // ======================================
-// GET MEASURED ANGLE
+// GET TARGET ANGLE
 // ======================================
-
-float getMotorAngle() {
-
-    if (!monitoringReady) {
-        return NAN;
-    }
-
-    return sensor.getAngle();
+float getMotorTargetAngle(){
+    #ifdef useTrapezoidalPlanner
+        return planner.getTarget();
+    #else
+        return motor.target;
+    #endif
 }
 
 // ======================================
-// GET MONITORING STATE
+// GET MOTOR REFERENCE
 // ======================================
-
-bool isMotorReady() {
-    return monitoringReady;
+BLDCMotor* getMotor(){
+    return &motor;
 }
