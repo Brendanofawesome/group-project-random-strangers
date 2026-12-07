@@ -120,13 +120,13 @@ static void requestEvent() {
             Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot));
             break;
         case I2C_ADDRESS_MAP::TARGET_ANGLE + 1:
-            Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot) - 1);
+            Wire.write((const uint8_t*)&targetAngleSnapshot + 1, sizeof(targetAngleSnapshot) - 1);
             break;
         case I2C_ADDRESS_MAP::TARGET_ANGLE + 2:
-            Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot) - 2);
+            Wire.write((const uint8_t*)&targetAngleSnapshot + 2, sizeof(targetAngleSnapshot) - 2);
             break;
         case I2C_ADDRESS_MAP::TARGET_ANGLE + 3:
-            Wire.write((const uint8_t*)&targetAngleSnapshot, sizeof(targetAngleSnapshot) - 3);
+            Wire.write((const uint8_t*)&targetAngleSnapshot + 3, sizeof(targetAngleSnapshot) - 3);
             break;
 
         case I2C_ADDRESS_MAP::READY:
