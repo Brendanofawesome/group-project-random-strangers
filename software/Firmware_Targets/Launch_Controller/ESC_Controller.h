@@ -11,6 +11,7 @@ struct RPM_PID {
     float previous_error = 0.0f;
     uint32_t last_update_ms = 0;
     bool initialized = false;
+    void reset();
 };
 
 struct ESC {
