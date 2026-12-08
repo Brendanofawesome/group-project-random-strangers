@@ -39,8 +39,7 @@ from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
 YAW_ADDRESS = 0x54
 PITCH_ADDRESS = 0x55
 
-i2cHandler = Jetson_I2C_Handler(1)
-i2cHandler.startDriverThread()
+#prevoiusly had another Jetson bus declartion here, removed by copilot. bus 1.
 
 gimbalDriver = GimbalControllerDriver(
     i2cHandler,
@@ -138,7 +137,7 @@ def fire(): #flywheelDriver import here prveiously
     if fired:
         return False
 
-    flywheelDriver.fireSolenoid() #fix here, forgot paraenthesis and was not calling the function correctly
+    flywheelDriver.fireSolenoid().result #fix here, forgot paraenthesis and was not calling the function correctly
     print("[LAUNCHER] FIRE command sent")
 
     fired = True
