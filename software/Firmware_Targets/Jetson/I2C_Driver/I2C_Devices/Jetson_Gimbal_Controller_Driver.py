@@ -3,6 +3,9 @@ from struct import pack, unpack
 from ..I2C_Handler import I2CTransaction, Jetson_I2C_Handler, I2CResult
 from .address_map_grabber import address_map_grabber
 
+gimbalControllerRegisterMap = address_map_grabber( #adding this to fix a missing definition which wasn't there before. keep note of this change!
+    "../../../Gimbal_Controller/config.h"
+)
 
 class GimbalControllerDriver:
     def __init__(self, I2C_Handler: Jetson_I2C_Handler, YAW_ADDRESS: int, PITCH_ADDRESS: int, register_map: dict[str, int] | None = None):
