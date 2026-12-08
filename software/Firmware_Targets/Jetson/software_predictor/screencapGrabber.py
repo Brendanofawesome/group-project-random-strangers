@@ -649,6 +649,11 @@ def generate_frames():
                     "y": float(y),
                     "z": float(z)
                     }
+                x, y, z = calibration.camera_to_turret( #swapped update phsics and kalman filter call for better ordering
+                    x,
+                    y,
+                    z
+                )
                 
                 intercept = updateProjectilePhysics(
                     t,
@@ -658,11 +663,8 @@ def generate_frames():
                 )
                 if intercept is not None and not targetLogged:
                     print("[INTERCEPT] Target acquired")
-                x, y, z = calibration.camera_to_turret(
-                        x,
-                         y,
-                         z
-)
+          
+
       #          print(
       #              f"conf={det['confidence']:.2f} "
       #              f"XYZ=({x:.3f}, {y:.3f}, {z:.3f}) m"
@@ -686,12 +688,13 @@ def generate_frames():
          #           )
 #GETS CURRENT ANGLE ! ONCE LOCATION IS REACHED
 
-                    yawDegrees, pitchDegrees = get_coords( 
+                    yawDegrees, pitchDegrees = get_coords( #replaced a section of buggy code
                         point[0],
                         point[1],
                         point[2]
                     )
-                    if not (targetLogged):
+
+                    if not targetLogged:
                         print(
                             f"[GIMBAL] yaw={yawDegrees:.2f} "
                             f"pitch={pitchDegrees:.2f}"
@@ -699,14 +702,13 @@ def generate_frames():
 
                     targetYaw = math.radians(yawDegrees)
                     targetPitch = math.radians(pitchDegrees)
+
                     BANG.setGimbalTarget(
                         targetYaw,
                         targetPitch
                     )
 
-                    currentYaw, currentPitch = (
-                        BANG.getCurrentGimbalAngles()
-                    )
+                    currentYaw, currentPitch = BANG.getCurrentGimbalAngles()
 
                     if BANG.gimbalTARGET(
                         targetYaw,
@@ -714,12 +716,11 @@ def generate_frames():
                         currentYaw,
                         currentPitch
                     ):
-                    
-
-                        if not (targetLogged):
+                        if not targetLogged:
                             print("[GIMBAL] Target reached")
-                        targetLogged = True
-                        BANG.fire()
+
+                            targetLogged = True
+                            BANG.fire()
 
             # Encode current frame for browser streaming
             success, buffer = cv2.imencode(

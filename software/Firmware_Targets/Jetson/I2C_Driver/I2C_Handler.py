@@ -149,6 +149,11 @@ class Jetson_I2C_Handler:
 
     def startDriverThread(self) -> None:
         with self.dataLock:
+            if not (self.runThread.is_alive()):
+                logger.debug(f"Starting I2C Driver Runner Thread on BusID:{self._i2c_bus_id} error checking {'enabled' if self.doErrorChecking else 'disabled'}")
+                self.runThread.start()
+            else:
+                logger.warning(f"Attempted to start I2C Driver Runner Thread on BusID:{self._i2c_bus_id} but it is already running")
             if self.runThread.is_alive():
                 return
             if self._stopping or self.runThread.ident is not None:
@@ -290,6 +295,92 @@ class Jetson_I2C_Handler:
                 break
             with transaction.inProgressLock:
                 try:
+                    next_transaction = self._transaction_queue.get(block=True, timeout=timeout)
+                except Empty: #timeout
+                    continue
+
+                if(next_transaction is None): #exit thread signal
+                    break 
+
+                with next_transaction.inProgressLock:
+                    error_reason = self._validate_transaction(next_transaction)
+                    if(error_reason is None):
+                        try:
+                            self._perform_transaction(next_transaction)
+                        except Exception as error:
+                            next_transaction.error = error
+                    
+                        next_transaction.done.set()
+                    else:
+                        logging.warning(error_reason)
+
+
+            else:
+                next_transaction = self._transaction_queue.get(block=True)
+                if(next_transaction is None): #exit thread signal
+                    break 
+                
+                with next_transaction.inProgressLock:
+                    error_reason = self._validate_transaction(next_transaction)
+                    if(error_reason is None):
+                        try:
+                            self._perform_transaction(next_transaction)
+                        except Exception as error:
+                            next_transaction.error = error
+                            
+                        next_transaction.done.set()
+                    else:
+                        logging.warning(error_reason)
+
+    def _validate_transaction(self, transaction: I2CTransaction) -> str | None: 
+        """
+            Validate an i2c transaction
+
+            Returns:
+                None: if transaction is valid
+                str: containing error reason when transaction is invalid
+        """
+
+        reasons: list[str] = []
+
+        #check if the device address makes sense
+        if(not isinstance(transaction.deviceAddress, int)): 
+            reasons.append("device address not an int, ")
+        elif(transaction.deviceAddress < 0x8 or transaction.deviceAddress > 0x77): #address in reserved range
+                if(not      (transaction.deviceAddress == 0x0 and transaction.readCount == 0)           #general addressing is fine
+                    and not (transaction.deviceAddress == 0x7C or transaction.deviceAddress == 0x7F)):  #deviceID queries are fine
+                    reasons.append("I2C address in invalid range, ")
+        elif(transaction.deviceAddress not in self._devices):
+            reasons.append("I2C transaction to unknown device, ")
+            
+
+        #check if the register address makes sense
+        if(not isinstance(transaction.registerAddress, int)):
+            if(not transaction.registerAddress is None):
+                reasons.append("register address is an invalid type, ")
+        elif(transaction.registerAddress < 0):
+            reasons.append("register address is negative, ")
+
+        #check if the write buffer is bad
+        if(not transaction.writeData is None and not isinstance(transaction.writeData, bytes)):
+            reasons.append("writeData is an invalid type, ")
+
+        #check if read is bad
+        if(not isinstance(transaction.readCount, int)):
+            if(not transaction.readCount is None):
+                reasons.append("readCount is an invalid type, ")
+        elif(not transaction.readCount == 0 and not isinstance(transaction.readData, bytes)):
+            reasons.append("invalid read buffer, ")
+
+        #check if transaction is already done
+        if(transaction.done.is_set()):
+            reasons.append("transaction already marked as done, ")
+
+        #return the result
+        if(reasons): #fix her,e comapring a list to a string kinda never works.
+            return f"i2c transaction was marked invalid. Device: {transaction.deviceAddress}, Register: {transaction.registerAddress}, write_data: {transaction.writeData}, readCount = {transaction.readCount};".join(reasons)
+        else:
+            return None
                     reason = self._validate_transaction(transaction)
                     if reason:
                         raise ValueError(reason)
@@ -327,6 +418,35 @@ class Jetson_I2C_Handler:
             if payload:
                 messages.append(i2c_msg.write(transaction.deviceAddress, payload))
             read_message = None
+
+            #construct write message
+            if(len(transaction.writeData) > 0 and transaction.registerAddress is not None):
+                #need to send data with address first
+                write_message = i2c_msg(transaction.deviceAddress, bytes([transaction.registerAddress]) + transaction.writeData)
+            elif(len(transaction.writeData) > 0):
+                #only need to send data
+                write_message = i2c_msg(transaction.deviceAddress, transaction.writeData)
+            elif(transaction.registerAddress is not None):
+                #only need to send an address
+                write_message = i2c_msg(transaction.deviceAddress, bytes([transaction.registerAddress])) #fixed a call here and on 408 -> bytes(0x54) creates 84 zero bytes; bytes([0x54]) creates the single register-address bytes
+
+            #construct read message
+            if(transaction.readCount > 0):
+                read_message = i2c_msg(transaction.deviceAddress, transaction.readCount)
+
+            #send the command
+            if(write_message is not None and read_message is not None):
+                self._bus.i2c_rdwr(write_message, read_message)
+            elif(write_message is not None):
+                self._bus.i2c_rdwr(write_message)
+            elif(read_message is not None):
+                self._bus.i2c_rdwr(read_message)
+
+            #return the response
+            if(read_message is not None):
+                transaction.readData = read_message.buf
+
+            transaction.done.set()
             if transaction.readCount:
                 read_message = i2c_msg.read(transaction.deviceAddress, transaction.readCount)
                 messages.append(read_message)
