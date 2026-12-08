@@ -7,9 +7,9 @@ import numpy
 
 CameraOffset = numpy.array ([ #these values need changing. 
 
-    -0.10, #x
-    -5, #y
-    -16  #z
+    0.00, #x
+    0.6, #y
+    0.57  #z
 
 ], dtype=numpy.float64)
 
