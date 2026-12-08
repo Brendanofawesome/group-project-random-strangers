@@ -20,7 +20,7 @@
 ## Problem Statement  
 
 **Dodgeball is a timeless game of skill and agility. We hope to fix that!**  
-With our turret, no longer do you need any particular ability in order to:
+With our turret, you no longer need any particular ability to:
  - aim and fire dodgeballs at targets
  - automatically defend against incoming dodgeballs using *hit-to-kill* 
 
@@ -64,7 +64,7 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
   - ✅ I2C Drivers for Launch Controller
   - ✅ I2C Driver for Gimbal Controllers
   - ✅ Motor parameters persist across resets
-  - 🚧 Web-server control interface
+  - ❌ Web-server control interface
 
 ## 4. Targeting and Firing System
 
@@ -79,12 +79,12 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
 
 ## 5. System Integration
 
-- ⬜ End-to-end operation from target detection to firing
-- ⬜ Communication between the Jetson and all motor controllers
-- ⬜ Emergency-stop functionality
-- ⬜ Startup, shutdown, and fault-recovery behavior
-- ⬜ Repeatable firing accuracy testing
-- ⬜ System performance and latency measurements
+- 🚧 End-to-end operation from target detection to firing
+- ✅ Communication between the Jetson and all motor controllers
+- ❌ Emergency-stop functionality
+- 🚧 Startup, shutdown, and fault-recovery behavior
+- 🚧 Repeatable firing accuracy testing
+- 🚧 System performance and latency measurements
     
 
 ---
@@ -102,7 +102,7 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
 | Command and control interface | Frontend | Next.js | Jetson |
 | System command processing | Backend | fastAPI Python service | Jetson |
 | Target interception planning | Planning | Intercept Optimizer in Python | Jetson |
-| Trajectory estimation | Planning | Linear Regression in Python | Jetson |
+| Trajectory estimation | Planning | Kalman Filter in Python | Jetson |
 | Target recognition | Sensing | YOLOv26 | Jetson |
 | Depth measurement and Tracking | Sensing | ZED 2i Stereo Camera and ZED SDK | Jetson |
 | Motor-controller communication | Communication | Custom I2C protocol | Jetson and Microcontrollers |
