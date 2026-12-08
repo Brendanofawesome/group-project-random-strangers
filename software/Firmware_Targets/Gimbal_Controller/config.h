@@ -8,14 +8,14 @@ constexpr bool DEBUG = true;
 // Compilation Target
 enum class Axis { Pitch, Yaw };
 
-constexpr Axis TARGET = Axis::Pitch;
+constexpr Axis TARGET = Axis::Yaw;
 
 // Target Macros
 constexpr bool IS_PITCH = TARGET == Axis::Pitch;
 constexpr bool IS_YAW = TARGET == Axis::Yaw;
 
 // Static Zero Angle Offsets
-#define YAW_STATIC_OFFSET -0.4308f
+#define YAW_STATIC_OFFSET -3.12240734641
 static constexpr int YAW_HOME_SWITCH_PIN = 0;
 static constexpr bool YAW_SWITCH_ACTIVE = 0;
 
@@ -77,11 +77,11 @@ constexpr float yaw_P_angle_output_ramp = 20.0f;
 // Tuning parameters for the Pitch motor
 constexpr float pitch_voltage_limit = 6.5f;
 constexpr float pitch_velocity_limit = 60.0f;
-constexpr float pitch_P_angle_P = 20.0f;
-constexpr float pitch_P_angle_I = 5.0f;
-constexpr float pitch_P_angle_D = 0.075f;
-constexpr float pitch_PID_velocity_P = 1.0f;
-constexpr float pitch_PID_velocity_I = 75.0f;
+constexpr float pitch_P_angle_P = 15.0f;
+constexpr float pitch_P_angle_I = 0.5f;
+constexpr float pitch_P_angle_D = 0.05f;
+constexpr float pitch_PID_velocity_P = 2.0f;
+constexpr float pitch_PID_velocity_I = 50.0f;
 constexpr float pitch_PID_velocity_D = 0.0f;
 constexpr float pitch_LPF_angle = 0.01f; 
 constexpr float pitch_LPF_velocity = 0.01f;
