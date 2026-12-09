@@ -172,6 +172,8 @@ float getMotorCurrentAngle() {
 // ======================================
 void setMotorTargetAngle(const float& angle) {
     if(isfinite(angle)) {
+        motor.PID_velocity.reset();
+        motor.P_angle.reset();
         #ifdef useTrapezoidalPlanner
             planner.setTarget(angle);
         #else
