@@ -720,17 +720,17 @@ def generate_frames():
                         currentPitch
 )
 
-                if BANG.gimbalTARGET(
+                    if BANG.gimbalTARGET(
                     targetYaw,
                     targetPitch,
                     currentYaw,
                     currentPitch
-                ):
-                    if not targetLogged:
-                        print("[GIMBAL] Target reached")
+                    ):
+                        if not targetLogged:
+                            print("[GIMBAL] Target reached")
 
-                        targetLogged = True
-                        BANG.fire()
+                            targetLogged = True
+                            BANG.fire()
             # Encode current frame for browser streaming
             success, buffer = cv2.imencode(
                 ".jpg",
