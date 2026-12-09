@@ -116,15 +116,15 @@ def gimbalTARGET(
 ):
     return (
         abs(targetYaw - currentYaw) <= angleTolerance
-        #and
-        #abs(targetPitch - currentPitch) <= angleTolerance
+        and
+        abs(targetPitch - currentPitch) <= angleTolerance
     )
     
 
-def setGimbalTarget(yaw): # pitch
+def setGimbalTarget(yaw, pitch):
     gimbalDriver.set_target_angles(
         yaw,
-        #pitch
+        pitch
     )
 
 
@@ -162,9 +162,9 @@ def setGimbalTarget(yaw, pitch):
 
 def getCurrentGimbalAngles():
     currentYaw = gimbalDriver.readCurrentYaw().result()
-    #currentPitch = gimbalDriver.readCurrentPitch().result()
+    currentPitch = gimbalDriver.readCurrentPitch().result()
 
-    return currentYaw, 0.0 #currentPitch
+    return currentYaw, currentPitch
 
 def reset ():
     global fired
