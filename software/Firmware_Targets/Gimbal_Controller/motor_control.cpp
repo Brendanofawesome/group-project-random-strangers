@@ -62,6 +62,7 @@ bool initializeMotorControl(Sensor* sensor, Commander* commander) {
 
     // configuration parameters
     motor.voltage_limit = IS_PITCH ? pitch_voltage_limit : yaw_voltage_limit;
+    motor.current_limit = IS_PITCH ? pitch_current_limit : yaw_current_limit;
     motor.voltage_sensor_align = 6.0f;
     motor.current_limit = 1.25f;
 
