@@ -703,31 +703,34 @@ def generate_frames():
                     targetYaw = math.radians(yawDegrees)
                     targetPitch = math.radians(pitchDegrees)
 
+                    print("[DEBUG] sending gimbal target")
+
                     BANG.setGimbalTarget(
                         targetYaw,
                         targetPitch
-                    )
-                    print("[DEBUG] sending gimbal target") #temp debuggimg code
-                    BANG.setGimbalTarget(targetYaw, targetPitch)
+)
 
                     print("[DEBUG] target sent, reading angles")
+
                     currentYaw, currentPitch = BANG.getCurrentGimbalAngles()
 
-                    print("[DEBUG] angles received", currentYaw, currentPitch)
-                    currentYaw, currentPitch = BANG.getCurrentGimbalAngles()
-
-                    if BANG.gimbalTARGET(
-                        targetYaw,
-                        targetPitch,
+                    print(
+                    "[DEBUG] angles received",
                         currentYaw,
                         currentPitch
-                    ):
-                        if not targetLogged:
-                            print("[GIMBAL] Target reached")
+)
 
-                            targetLogged = True
-                            BANG.fire()
+                if BANG.gimbalTARGET(
+                    targetYaw,
+                    targetPitch,
+                    currentYaw,
+                    currentPitch
+                ):
+                    if not targetLogged:
+                        print("[GIMBAL] Target reached")
 
+                        targetLogged = True
+                        BANG.fire()
             # Encode current frame for browser streaming
             success, buffer = cv2.imencode(
                 ".jpg",

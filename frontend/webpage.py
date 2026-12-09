@@ -28,6 +28,7 @@ log = logging.getLogger("werkzeug")
 log.setLevel(logging.ERROR)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+
 PREDICTOR_DIR = (
     PROJECT_ROOT
     / "software"
@@ -39,6 +40,8 @@ PREDICTOR_DIR = (
 sys.path.append(str(PREDICTOR_DIR))
 
 from screencapGrabber import generate_frames, trackingStatus
+
+print("[DEBUG] BANG loaded from:", BANG.__file__)
 
 app = Flask(__name__)
 
