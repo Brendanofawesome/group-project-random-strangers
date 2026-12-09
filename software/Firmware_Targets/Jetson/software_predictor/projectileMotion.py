@@ -183,6 +183,7 @@ class BallKalman:
                 f"New trajectory detected "
                 f"(tracking gap = {dt:.2f}s)"
             )
+            gimbalCommandSent = False
 
             self.initialize(
                 t,
