@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <SimpleFOC.h>
 #include <cstring>
 #include <cmath>
 
@@ -10,6 +11,44 @@
     #undef Wire
     #define Wire C3Wire
     #pragma message("Using ESP32-C3 Specific Fix for I2C")
+
+    void printDebug(char* input){
+        if (input && input[0] == '0') {
+            Serial.println(C3Wire.end() ? "I2C disabled" : "I2C disable failed");
+            return;
+        }
+
+        c3local_i2c_diagnostics_t d{};
+        if (C3Wire.getDiagnostics(d)) {
+            Serial.print("read_events=");
+            Serial.print(d.read_events);
+            Serial.print(" read_callbacks=");
+            Serial.print(d.read_callbacks);
+            Serial.print(" queue_failures=");
+            Serial.println(d.queue_failures);
+
+            Serial.printf("timirq=%08lx scl=%d sda=%d\n",
+              (unsigned long)d.last_timeout_mask,
+              (int)d.scl_level, (int)d.sda_level);
+
+            Serial.printf("tx_calls=%lu tx_byte=0x%02x\n",
+              (unsigned long)d.tx_calls,
+              (unsigned)(d.last_tx_prefix & 0xffu));
+
+            Serial.printf("rev=%lu complete=%lu tx_written=%lu "
+              "sr=%08lx last_irq=%08lx raw=%08lx ena=%08lx, te=%08lx rec=%08lx timst=%08lx\n",
+              (unsigned long)d.revision,
+              (unsigned long)d.complete_events,
+              (unsigned long)d.last_tx_written,
+              (unsigned long)d.hw_status,
+              (unsigned long)d.last_interrupt_mask,
+              (unsigned long)d.hw_interrupt_raw,
+              (unsigned long)d.hw_interrupt_enable,
+              (unsigned long)d.timeout_events,
+              (unsigned long)d.recoveries,
+              (unsigned long)d.last_timeout_status);
+        }
+    }
 #else
     #include <Wire.h>
 #endif
@@ -23,6 +62,7 @@
 static bool ready = 0;
 static float currentAngle = 0.0f;
 static float targetAngle = 0.0f;
+static bool targetAnglePending = false;
 
 // Register currently selected by Jetson
 static uint8_t selectedRegister = I2C_ADDRESS_MAP::READY;
@@ -33,6 +73,17 @@ static portMUX_TYPE registerMutex = portMUX_INITIALIZER_UNLOCKED;
 // Ensure float is exactly 4 bytes
 static_assert(sizeof(float) == 4, "Expected 4-byte float");
 
+static float wrapAngle(float angle) {
+    float wrapped = fmodf(angle, _2PI);
+    if (wrapped < 0.0f) wrapped += _2PI;
+    return wrapped == 0.0f || wrapped >= _2PI ? 0.0f : wrapped;
+}
+
+float normalizeI2CTargetAngle(float angle) {
+    if (!std::isfinite(angle)) return angle;
+    if (IS_PITCH) return fminf(fmaxf(angle, 0.0f), _2PI);
+    return wrapAngle(angle);
+}
 
 // Callback: Jetson WRITES to ESP32
 static void receiveEvent(int numBytes) {
@@ -69,10 +120,11 @@ static void receiveEvent(int numBytes) {
         float value;
         memcpy(&value, bytes, sizeof(value));
 
-        // Only store valid finite values
         if (std::isfinite(value)) {
+            const float normalized = normalizeI2CTargetAngle(value);
             portENTER_CRITICAL(&registerMutex);
-            targetAngle = value;
+            targetAngle = normalized;
+            targetAnglePending = true;
             portEXIT_CRITICAL(&registerMutex);
         }
     }
@@ -164,11 +216,11 @@ bool initialize_i2c() {
 
 // Update current angle from the sensor
 void setI2CCurrentAngle(const float& angle) {
-    // Only store valid angle measurements
     if (!std::isfinite(angle)) return;
 
+    const float normalized = wrapAngle(angle);
     portENTER_CRITICAL(&registerMutex);
-    currentAngle = angle;
+    currentAngle = normalized;
     portEXIT_CRITICAL(&registerMutex);
 }
 
@@ -179,9 +231,24 @@ float getI2CTargetAngle() {
     return angle;
 }
 
-void setI2CTargetAngle(const float& angle){
+bool takeI2CTargetAngle(float& angle) {
     portENTER_CRITICAL(&registerMutex);
-    targetAngle = angle;
+    const bool pending = targetAnglePending;
+    if (pending) {
+        angle = targetAngle;
+        targetAnglePending = false;
+    }
+    portEXIT_CRITICAL(&registerMutex);
+    return pending;
+}
+
+void setI2CTargetAngle(const float& angle) {
+    if (!std::isfinite(angle)) return;
+
+    const float normalized = normalizeI2CTargetAngle(angle);
+    portENTER_CRITICAL(&registerMutex);
+    // Preserve a Jetson command that the control loop has yet to pick up.
+    if (!targetAnglePending) targetAngle = normalized;
     portEXIT_CRITICAL(&registerMutex);
 }
 
