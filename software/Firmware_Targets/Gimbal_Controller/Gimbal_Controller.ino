@@ -186,5 +186,11 @@ void loop() {
     updateMotorControl();
 
     // Update CURRENT_ANGLE register
-    setI2CCurrentAngle(getMotorCurrentAngle() - zero_offset);
+    const float relative = getMotorCurrentAngle() - zero_offset;
+    if (isfinite(relative)) {
+        float wrapped = fmodf(relative, _2PI);
+        if (wrapped < 0.0f) wrapped += _2PI;
+        if (wrapped >= _2PI) wrapped = 0.0f;  //guard against rounding up.
+        setI2CCurrentAngle(wrapped);
+    }
 }
