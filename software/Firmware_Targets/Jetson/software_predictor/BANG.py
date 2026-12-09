@@ -120,7 +120,7 @@ def gimbalTARGET(
 def setGimbalTarget(yaw, pitch):
     gimbalDriver.set_target_angles(
         yaw,
-        pitch
+        pythonPitchToESP(pitch)
     )
 
 
@@ -130,14 +130,13 @@ def getCurrentGimbalAngles():
     print("[DEBUG] yaw received:", currentYaw)
 
     print("[DEBUG] reading pitch")
-    #currentPitch = gimbalDriver.readCurrentPitch().result()
-    #print("[DEBUG] pitch received:", currentPitch)
+    currentPitch = gimbalDriver.readCurrentPitch().result()
+    print("[DEBUG] pitch received:", currentPitch)
 
-    rawPitch = gimbalDriver.readCurrentPitch().result()
-
-    print("ESP pitch:", math.degrees(rawPitch))
-    print("Python pitch:", math.degrees(espPitchToPython(rawPitch)))
-    return currentYaw, rawPitch
+    print("ESP pitch:", math.degrees(currentPitch))
+    currentPitch = espPitchToPython(currentPitch)
+    print("Python pitch:", math.degrees(espPitchToPython(currentPitch)))
+    return currentYaw, currentPitch
 
 fired = False
 
@@ -160,4 +159,8 @@ def reset ():
     print("[LAUNCHER] Fire state reset")
 
 def espPitchToPython(espPitch):
-    return espPitch - PITCH_REFERENCE_OFFSET
+    angle = espPitch - PITCH_REFERENCE_OFFSET
+    return (angle + math.pi) % (2 * math.pi) - math.pi
+
+def pythonPitchToESP(pitch):
+    return pitch + PITCH_REFERENCE_OFFSET
