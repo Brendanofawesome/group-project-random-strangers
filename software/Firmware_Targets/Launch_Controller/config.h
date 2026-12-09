@@ -28,7 +28,7 @@ enum I2C_ADDRESS_MAP : uint8_t {
     ERROR_SET_3 = 0x05, //R: bits 0-7 represent error IDs 25-32
     ERROR_ID = 0x06, //R/W: select an active error ID for description reads
     ERROR_REASON_LENGTH = 0x07, //R: length of the selected error description
-    ERROR_REASON_START = 0x08, //R: reads the selected error description (read length bytes from here)
+    ERROR_REASON_START = 0x08, //R: reads the selected error description (read {length} bytes from here)
 
     FLYWHEELS_ARMED = 0x10, //R/W
     RPM_TARGET = 0x11, //R/W (float 4 bytes)
