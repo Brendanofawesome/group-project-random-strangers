@@ -63,9 +63,9 @@ class GimbalControllerDriver:
         Returns: a tuple containting (yaw result, pitch result)
         """
         
-        pitch_result = self.set_target_pitch(pitch)
+        #pitch_result = self.set_target_pitch(pitch)
         yaw_result = self.set_target_yaw(yaw)
-        return yaw_result, pitch_result
+        return yaw_result, #pitch_result
 
     def set_target_yaw(self, yaw: float) -> I2CResult[None]:
         return self._set_target(self._Yaw_I2C_Address, yaw)

@@ -121,10 +121,10 @@ def gimbalTARGET(
     )
     
 
-def setGimbalTarget(yaw, pitch):
+def setGimbalTarget(yaw): # pitch
     gimbalDriver.set_target_angles(
         yaw,
-        pitch
+        #pitch
     )
 
 
