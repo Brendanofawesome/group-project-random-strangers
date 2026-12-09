@@ -26,11 +26,11 @@ PITCH_ADDRESS = 0x55
 i2cHandler = Jetson_I2C_Handler(10)
 i2cHandler.startDriverThread()
 
-gimbalDriver = GimbalControllerDriver(
-    i2cHandler,
-    YAW_ADDRESS,
-    PITCH_ADDRESS
+print(
+    "[DEBUG] I2C thread alive:",
+    i2cHandler.runThread.is_alive()
 )
+
 
 from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
     GimbalControllerDriver
@@ -38,6 +38,7 @@ from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
 
 YAW_ADDRESS = 0x54
 PITCH_ADDRESS = 0x55
+PITCH_REFERENCE_OFFSET = math.pi / 2
 
 #prevoiusly had another Jetson bus declartion here, removed by copilot. bus 1.
 
@@ -82,10 +83,10 @@ FLYWHEEL_I2C_ADDRESS = 0x62
 
 transactionQueue = Queue()
 
-i2cHandler = Jetson_I2C_Handler(
-    1,
-    transactionQueue
-)
+#i2cHandler = Jetson_I2C_Handler(
+#   1,
+ #   transactionQueue
+#)
 
 i2cHandler.register_device(
     "flywheel",
@@ -119,14 +120,22 @@ def gimbalTARGET(
 def setGimbalTarget(yaw, pitch):
     gimbalDriver.set_target_angles(
         yaw,
-        pitch
+        pythonPitchToESP(pitch)
     )
 
 
 def getCurrentGimbalAngles():
+    print("[DEBUG] reading yaw")
     currentYaw = gimbalDriver.readCurrentYaw().result()
-    currentPitch = gimbalDriver.readCurrentPitch().result()
+    print("[DEBUG] yaw received:", currentYaw)
 
+    print("[DEBUG] reading pitch")
+    currentPitch = gimbalDriver.readCurrentPitch().result()
+    print("[DEBUG] pitch received:", currentPitch)
+
+    print("ESP pitch:", math.degrees(currentPitch))
+    currentPitch = espPitchToPython(currentPitch)
+    print("Python pitch:", math.degrees(espPitchToPython(currentPitch)))
     return currentYaw, currentPitch
 
 fired = False
@@ -143,23 +152,15 @@ def fire(): #flywheelDriver import here prveiously
     fired = True
     return True
 
-def setGimbalTarget(yaw, pitch):
-    return gimbalDriver.set_target_angles(
-        yaw,
-        pitch
-    )
-
-
-def getCurrentGimbalAngles():
-    currentYaw = gimbalDriver.readCurrentYaw().result()
-    currentPitch = gimbalDriver.readCurrentPitch().result()
-
-    return currentYaw, currentPitch
-
 def reset ():
     global fired
     fired=False
+    
     print("[LAUNCHER] Fire state reset")
 
+def espPitchToPython(espPitch):
+    angle = espPitch - PITCH_REFERENCE_OFFSET
+    return (angle + math.pi) % (2 * math.pi) - math.pi
 
-
+def pythonPitchToESP(pitch):
+    return pitch + PITCH_REFERENCE_OFFSET

@@ -146,18 +146,23 @@ class Jetson_I2C_Handler:
             if not self._initialized or self._stopping:
                 raise RuntimeError("I2C driver is closed or stopping")
             self._transaction_queue.put(transaction)
-
     def startDriverThread(self) -> None:
         with self.dataLock:
-            if not (self.runThread.is_alive()):
-                logger.debug(f"Starting I2C Driver Runner Thread on BusID:{self._i2c_bus_id} error checking {'enabled' if self.doErrorChecking else 'disabled'}")
-                self.runThread.start()
-            else:
-                logger.warning(f"Attempted to start I2C Driver Runner Thread on BusID:{self._i2c_bus_id} but it is already running")
             if self.runThread.is_alive():
                 return
+
             if self._stopping or self.runThread.ident is not None:
-                raise RuntimeError("Create a new driver after stopping it")
+                raise RuntimeError(
+                    "Create a new driver after stopping it"
+                )
+
+            logger.debug(
+                f"Starting I2C Driver Runner Thread "
+                f"on BusID:{self._i2c_bus_id} "
+                f"error checking "
+                f"{'enabled' if self.doErrorChecking else 'disabled'}"
+            )
+
             self.runThread.start()
 
     def stopDriverThread(self) -> None:
@@ -279,41 +284,63 @@ class Jetson_I2C_Handler:
         
     def _runner_task(self) -> None:
         next_error_check = monotonic()
+
         while True:
-            if self.doErrorChecking and monotonic() >= next_error_check:
+            if (
+                self.doErrorChecking
+                and monotonic() >= next_error_check
+            ):
                 try:
                     self.update_errors()
                 except Exception:
                     logger.exception("Could not poll I2C errors")
-                next_error_check = monotonic() + self._error_check_period_s
-            timeout = max(0.0, next_error_check - monotonic()) if self.doErrorChecking else None
+
+                next_error_check = (
+                    monotonic()
+                    + self._error_check_period_s
+                )
+
+            timeout = (
+                max(
+                    0.0,
+                    next_error_check - monotonic()
+                )
+                if self.doErrorChecking
+                else None
+            )
+
             try:
-                transaction = self._transaction_queue.get(timeout=timeout)
+                transaction = self._transaction_queue.get(
+                    timeout=timeout
+                )
             except Empty:
                 continue
+
             if transaction is None:
                 break
+
             with transaction.inProgressLock:
                 try:
-                    next_transaction = self._transaction_queue.get(block=True, timeout=timeout)
-                except Empty: #timeout
-                    continue
+                    error_reason = (
+                        self._validate_transaction(
+                            transaction
+                        )
+                    )
 
-                if(next_transaction is None): #exit thread signal
-                    break 
+                    if error_reason is not None:
+                        raise ValueError(
+                            error_reason
+                        )
 
-                with next_transaction.inProgressLock:
-                    error_reason = self._validate_transaction(next_transaction)
-                    if(error_reason is None):
-                        try:
-                            self._perform_transaction(next_transaction)
-                        except Exception as error:
-                            next_transaction.error = error
-                    
-                        next_transaction.done.set()
-                    else:
-                        logging.warning(error_reason)
+                    self._perform_transaction(
+                        transaction
+                    )
 
+                except Exception as error:
+                    transaction.error = error
+
+                finally:
+                    transaction.done.set()
 
     def _validate_transaction(self, transaction: I2CTransaction) -> str | None:
         address = transaction.deviceAddress
@@ -332,54 +359,57 @@ class Jetson_I2C_Handler:
             return "Submit a new transaction instead of reusing a completed one"
         return None
 
-    def _perform_transaction(self, transaction: I2CTransaction) -> None:
-        # The runner owns transaction.inProgressLock. Acquire only the bus lock.
+    def _perform_transaction(
+        self,
+        transaction: I2CTransaction
+    ) -> None:
+
         with self.dataLock:
-            payload = transaction.writeData
-            if transaction.registerAddress is not None:
-                payload = bytes([transaction.registerAddress]) + payload
             messages = []
+
+            payload = transaction.writeData
+
+            if transaction.registerAddress is not None:
+                payload = (
+                    bytes([
+                        transaction.registerAddress
+                    ])
+                    + payload
+                )
+
             if payload:
-                messages.append(i2c_msg.write(transaction.deviceAddress, payload))
+                messages.append(
+                    i2c_msg.write(
+                        transaction.deviceAddress,
+                        payload
+                    )
+                )
+
             read_message = None
 
-            #construct write message
-            if(len(transaction.writeData) > 0 and transaction.registerAddress is not None):
-                #need to send data with address first
-                write_message = i2c_msg(transaction.deviceAddress, bytes([transaction.registerAddress]) + transaction.writeData)
-            elif(len(transaction.writeData) > 0):
-                #only need to send data
-                write_message = i2c_msg(transaction.deviceAddress, transaction.writeData)
-            elif(transaction.registerAddress is not None):
-                #only need to send an address
-                write_message = i2c_msg(transaction.deviceAddress, bytes([transaction.registerAddress])) #fixed a call here and on 408 -> bytes(0x54) creates 84 zero bytes; bytes([0x54]) creates the single register-address bytes
+            if transaction.readCount > 0:
+                read_message = i2c_msg.read(
+                    transaction.deviceAddress,
+                    transaction.readCount
+                )
 
-            #construct read message
-            if(transaction.readCount > 0):
-                read_message = i2c_msg(transaction.deviceAddress, transaction.readCount)
+                messages.append(
+                    read_message
+                )
 
-            #send the command
-            if(write_message is not None and read_message is not None):
-                self._bus.i2c_rdwr(write_message, read_message)
-            elif(write_message is not None):
-                self._bus.i2c_rdwr(write_message)
-            elif(read_message is not None):
-                self._bus.i2c_rdwr(read_message)
-
-            #return the response
-            if(read_message is not None):
-                transaction.readData = read_message.buf
-
-            transaction.done.set()
-            if transaction.readCount:
-                read_message = i2c_msg.read(transaction.deviceAddress, transaction.readCount)
-                messages.append(read_message)
             if not messages:
-                raise ValueError("Empty I2C transaction")
-            self._bus.i2c_rdwr(*messages)
-            if read_message is not None:
-                transaction.readData = bytes(read_message)
+                raise ValueError(
+                    "Empty I2C transaction"
+                )
 
+            self._bus.i2c_rdwr(
+                *messages
+            )
+
+            if read_message is not None:
+                transaction.readData = bytes(
+                    read_message
+                )
     #ensures that there is only one active driver per bus
     def __new__(cls, i2c_bus_id: int, *args, **kwargs) -> Jetson_I2C_Handler:
         """Return the existing driver for ``i2c_bus_id`` or allocate one.

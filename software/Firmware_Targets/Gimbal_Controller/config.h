@@ -41,7 +41,8 @@ constexpr float pitch_motion_deceleration = 10.0f; // rad/s^2
 #define SCL_PIN 5
 
 // I2C communication frequency
-#define I2C_FREQUENCY 100000
+#define I2C_FREQUENCY 50000 
+//i quartered this ! - EH
 
 // SimpleFOCmini Pins
 #define PWM_A_PIN 10 //(IS_PITCH ? 21 : 20)
@@ -105,8 +106,5 @@ enum I2C_ADDRESS_MAP {
     // Read-only: current measured angle in radians
     // Data type: float (4 bytes)
     CURRENT_ANGLE = 0x05
-}
-
-// I2C communication frequency
-#define I2C_FREQUENCY 100000
 };
+

@@ -538,6 +538,8 @@ print("ZED running")
 #did a lot of code replacing here to get the ZED camera feed to appear on the webpage /frontend/webpge.py.
 def generate_frames():
     targetLogged = False
+    gimbalCommandSent = False
+    gimbalCommandTime = None
     try:
 
         while True:
@@ -649,11 +651,13 @@ def generate_frames():
                     "y": float(y),
                     "z": float(z)
                     }
+                print(f"[RAW ZED] X={x:.3f}, Y={y:.3f}, Z={z:.3f}")
                 x, y, z = calibration.camera_to_turret( #swapped update phsics and kalman filter call for better ordering
                     x,
                     y,
                     z
                 )
+                print(f"[CALIBRATED] X={x:.3f}, Y={y:.3f}, Z={z:.3f}")
                 
                 intercept = updateProjectilePhysics(
                     t,
@@ -703,12 +707,31 @@ def generate_frames():
                     targetYaw = math.radians(yawDegrees)
                     targetPitch = math.radians(pitchDegrees)
 
-                    BANG.setGimbalTarget(
-                        targetYaw,
-                        targetPitch
-                    )
+                    if not gimbalCommandSent:
+                        print(
+                            f"[GIMBAL] sending target "
+                            f"yaw={yawDegrees:.2f} pitch={pitchDegrees:.2f}"
+                        )
 
+                    if not gimbalCommandSent:
+                        BANG.setGimbalTarget(
+                            targetYaw,
+                            targetPitch
+                        )
+
+                        gimbalCommandSent = True
+                        gimbalCommandTime = time.time()
+
+                    if (
+                        gimbalCommandTime is not None
+                        and time.time() - gimbalCommandTime < 0.10
+                    ):
+                        continue
                     currentYaw, currentPitch = BANG.getCurrentGimbalAngles()
+
+                    if currentYaw is None or currentPitch is None:
+                        continue
+
 
                     if BANG.gimbalTARGET(
                         targetYaw,
@@ -721,7 +744,6 @@ def generate_frames():
 
                             targetLogged = True
                             BANG.fire()
-
             # Encode current frame for browser streaming
             success, buffer = cv2.imencode(
                 ".jpg",
