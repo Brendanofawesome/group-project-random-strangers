@@ -538,6 +538,7 @@ print("ZED running")
 #did a lot of code replacing here to get the ZED camera feed to appear on the webpage /frontend/webpge.py.
 def generate_frames():
     targetLogged = False
+    gimbalCommandSent = False
     try:
 
         while True:
@@ -703,28 +704,31 @@ def generate_frames():
                     targetYaw = math.radians(yawDegrees)
                     targetPitch = math.radians(pitchDegrees)
 
-                    print("[DEBUG] sending gimbal target")
+                    if not gimbalCommandSent:
+                        print(
+                            f"[GIMBAL] sending target "
+                            f"yaw={yawDegrees:.2f} pitch={pitchDegrees:.2f}"
+                        )
 
-                    BANG.setGimbalTarget(
-                        targetYaw,
-                        targetPitch
-)
+                        BANG.setGimbalTarget(
+                            targetYaw,
+                            targetPitch
+                        )
 
-                    print("[DEBUG] target sent, reading angles")
+                        gimbalCommandSent = True
+
 
                     currentYaw, currentPitch = BANG.getCurrentGimbalAngles()
 
-                    print(
-                    "[DEBUG] angles received",
-                        currentYaw,
-                        currentPitch
-)
+                    if currentYaw is None or currentPitch is None:
+                        continue
+
 
                     if BANG.gimbalTARGET(
-                    targetYaw,
-                    targetPitch,
-                    currentYaw,
-                    currentPitch
+                        targetYaw,
+                        targetPitch,
+                        currentYaw,
+                        currentPitch
                     ):
                         if not targetLogged:
                             print("[GIMBAL] Target reached")

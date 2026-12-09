@@ -215,7 +215,10 @@ def status():
 
 @app.route("/reset")
 def reset():
+    targetLogged = False
+    gimbalCommandSent = False
     BANG.reset()
+    
     return redirect("/")
 
 

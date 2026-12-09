@@ -169,6 +169,7 @@ def getCurrentGimbalAngles():
 def reset ():
     global fired
     fired=False
+    
     print("[LAUNCHER] Fire state reset")
 
 
