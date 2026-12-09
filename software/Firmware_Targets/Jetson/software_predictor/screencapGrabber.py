@@ -539,6 +539,7 @@ print("ZED running")
 def generate_frames():
     targetLogged = False
     gimbalCommandSent = False
+    gimbalCommandTime = None
     try:
 
         while True:
@@ -710,14 +711,20 @@ def generate_frames():
                             f"yaw={yawDegrees:.2f} pitch={pitchDegrees:.2f}"
                         )
 
+                    if not gimbalCommandSent:
                         BANG.setGimbalTarget(
                             targetYaw,
                             targetPitch
                         )
 
                         gimbalCommandSent = True
+                        gimbalCommandTime = time.time()
 
-
+                    if (
+                        gimbalCommandTime is not None
+                        and time.time() - gimbalCommandTime < 0.10
+                    ):
+                        continue
                     currentYaw, currentPitch = BANG.getCurrentGimbalAngles()
 
                     if currentYaw is None or currentPitch is None:
