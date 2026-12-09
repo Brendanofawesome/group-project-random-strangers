@@ -41,7 +41,7 @@ constexpr float pitch_motion_deceleration = 10.0f; // rad/s^2
 #define SCL_PIN 5
 
 // I2C communication frequency
-#define I2C_FREQUENCY 100000 
+#define I2C_FREQUENCY 50000 
 //i quartered this ! - EH
 
 // SimpleFOCmini Pins
