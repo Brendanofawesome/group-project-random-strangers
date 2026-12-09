@@ -651,11 +651,13 @@ def generate_frames():
                     "y": float(y),
                     "z": float(z)
                     }
+                print(f"[RAW ZED] X={x:.3f}, Y={y:.3f}, Z={z:.3f}")
                 x, y, z = calibration.camera_to_turret( #swapped update phsics and kalman filter call for better ordering
                     x,
                     y,
                     z
                 )
+                print(f"[CALIBRATED] X={x:.3f}, Y={y:.3f}, Z={z:.3f}")
                 
                 intercept = updateProjectilePhysics(
                     t,
