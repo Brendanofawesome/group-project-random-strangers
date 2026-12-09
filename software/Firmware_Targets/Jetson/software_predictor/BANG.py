@@ -124,9 +124,14 @@ def setGimbalTarget(yaw, pitch):
 
 
 def getCurrentGimbalAngles():
+    print("[DEBUG] reading yaw")
     currentYaw = gimbalDriver.readCurrentYaw().result()
-    currentPitch = gimbalDriver.readCurrentPitch().result()
+    print("[DEBUG] yaw received:", currentYaw)
 
+    print("[DEBUG] reading pitch")
+    currentPitch = gimbalDriver.readCurrentPitch().result()
+    print("[DEBUG] pitch received:", currentPitch)
+    
     return currentYaw, currentPitch
 
 fired = False
