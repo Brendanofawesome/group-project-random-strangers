@@ -26,6 +26,11 @@ PITCH_ADDRESS = 0x55
 i2cHandler = Jetson_I2C_Handler(10)
 i2cHandler.startDriverThread()
 
+print(
+    "[DEBUG] I2C thread alive:",
+    i2cHandler.runThread.is_alive()
+)
+
 gimbalDriver = GimbalControllerDriver(
     i2cHandler,
     YAW_ADDRESS,
@@ -131,7 +136,7 @@ def getCurrentGimbalAngles():
     print("[DEBUG] reading pitch")
     currentPitch = gimbalDriver.readCurrentPitch().result()
     print("[DEBUG] pitch received:", currentPitch)
-    
+
     return currentYaw, currentPitch
 
 fired = False
