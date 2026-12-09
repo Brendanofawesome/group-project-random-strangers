@@ -38,6 +38,7 @@ from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
 
 YAW_ADDRESS = 0x54
 PITCH_ADDRESS = 0x55
+PITCH_REFERENCE_OFFSET = math.pi / 2
 
 #prevoiusly had another Jetson bus declartion here, removed by copilot. bus 1.
 
@@ -129,10 +130,14 @@ def getCurrentGimbalAngles():
     print("[DEBUG] yaw received:", currentYaw)
 
     print("[DEBUG] reading pitch")
-    currentPitch = gimbalDriver.readCurrentPitch().result()
-    print("[DEBUG] pitch received:", currentPitch)
+    #currentPitch = gimbalDriver.readCurrentPitch().result()
+    #print("[DEBUG] pitch received:", currentPitch)
 
-    return currentYaw, currentPitch
+    rawPitch = gimbalDriver.readCurrentPitch().result()
+
+    print("ESP pitch:", math.degrees(rawPitch))
+    print("Python pitch:", math.degrees(espPitchToPython(rawPitch)))
+    return currentYaw, rawPitch
 
 fired = False
 
@@ -154,5 +159,5 @@ def reset ():
     
     print("[LAUNCHER] Fire state reset")
 
-
-
+def espPitchToPython(espPitch):
+    return espPitch - PITCH_REFERENCE_OFFSET
