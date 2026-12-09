@@ -31,11 +31,6 @@ print(
     i2cHandler.runThread.is_alive()
 )
 
-gimbalDriver = GimbalControllerDriver(
-    i2cHandler,
-    YAW_ADDRESS,
-    PITCH_ADDRESS
-)
 
 from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
     GimbalControllerDriver
@@ -87,10 +82,10 @@ FLYWHEEL_I2C_ADDRESS = 0x62
 
 transactionQueue = Queue()
 
-i2cHandler = Jetson_I2C_Handler(
-    1,
-    transactionQueue
-)
+#i2cHandler = Jetson_I2C_Handler(
+#   1,
+ #   transactionQueue
+#)
 
 i2cHandler.register_device(
     "flywheel",
@@ -152,19 +147,6 @@ def fire(): #flywheelDriver import here prveiously
 
     fired = True
     return True
-
-def setGimbalTarget(yaw, pitch):
-    return gimbalDriver.set_target_angles(
-        yaw,
-        pitch
-    )
-
-
-def getCurrentGimbalAngles():
-    currentYaw = gimbalDriver.readCurrentYaw().result()
-    currentPitch = gimbalDriver.readCurrentPitch().result()
-
-    return currentYaw, currentPitch
 
 def reset ():
     global fired

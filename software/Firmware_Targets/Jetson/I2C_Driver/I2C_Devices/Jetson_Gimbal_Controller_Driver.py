@@ -3,9 +3,6 @@ from struct import pack, unpack
 from ..I2C_Handler import I2CTransaction, Jetson_I2C_Handler, I2CResult
 from .address_map_grabber import address_map_grabber
 
-gimbalControllerRegisterMap = address_map_grabber( #adding this to fix a missing definition which wasn't there before. keep note of this change!
-    "../../../Gimbal_Controller/config.h"
-)
 
 class GimbalControllerDriver:
     def __init__(self, I2C_Handler: Jetson_I2C_Handler, YAW_ADDRESS: int, PITCH_ADDRESS: int, register_map: dict[str, int] | None = None):
@@ -63,7 +60,7 @@ class GimbalControllerDriver:
         Returns: a tuple containting (yaw result, pitch result)
         """
         
-        #pitch_result = self.set_target_pitch(pitch)
+        pitch_result = self.set_target_pitch(pitch)
         yaw_result = self.set_target_yaw(yaw)
         return yaw_result, #pitch_result
 
@@ -132,7 +129,7 @@ class GimbalControllerDriver:
 
         transaction = I2CTransaction(
             deviceAddress=self._Pitch_I2C_Address,
-            registerAddress=gimbalControllerRegisterMap["CURRENT_ANGLE"],
+            registerAddress=self._register_map["CURRENT_ANGLE"],
             readCount=4
         )
 
@@ -146,7 +143,7 @@ class GimbalControllerDriver:
 
         transaction = I2CTransaction(
             deviceAddress=self._Yaw_I2C_Address,
-            registerAddress=gimbalControllerRegisterMap["CURRENT_ANGLE"],
+            registerAddress=self._register_map["CURRENT_ANGLE"],
             readCount=4
         )
 
