@@ -3,6 +3,9 @@ from struct import pack, unpack
 from ..I2C_Handler import I2CTransaction, Jetson_I2C_Handler, I2CResult
 from .address_map_grabber import address_map_grabber
 
+gimbalControllerRegisterMap = address_map_grabber( #adding this to fix a missing definition which wasn't there before. keep note of this change!
+    "../../../Gimbal_Controller/config.h"
+)
 
 class GimbalControllerDriver:
     def __init__(self, I2C_Handler: Jetson_I2C_Handler, YAW_ADDRESS: int, PITCH_ADDRESS: int, register_map: dict[str, int] | None = None):
@@ -122,31 +125,30 @@ class GimbalControllerDriver:
             self._I2C_Handler.submitTransaction(pitch_transaction)
             return I2CResult(pitch_transaction, decode_data)
 
-    #i need a function that returns current angle to screencapGrabber; just going to try to adapt some of hte above code into what I might need
-    # - EH
-
-    def readCurrentPitch (self) -> I2CResult[float]:
-        def decodeData(data:bytes) -> float:
+    
+    def readCurrentPitch(self) -> I2CResult[float]: #these were previously lost in a commit somehow but it reads current angle and pitch and returns it to screencapGrabber.py. 
+        def decode_data(data: bytes) -> float: 
             return unpack("<f", data)[0]
 
         transaction = I2CTransaction(
             deviceAddress=self._Pitch_I2C_Address,
-            registerAddress=self._register_map["CURRENT_ANGLE"],
-            readCount=4 #something related to I2C, im not really sure what it does but its needed? check later.
+            registerAddress=gimbalControllerRegisterMap["CURRENT_ANGLE"],
+            readCount=4
         )
 
         self._I2C_Handler.submitTransaction(transaction)
-        return I2CResult(transaction,decodeData)
+        return I2CResult(transaction, decode_data)
 
-    def readCurrentYaw (self) -> I2CResult[float]: #the same exact thing to return Yaw angle as pitchAngle
-            def decodeData(data:bytes) -> float:
-                return unpack("<f", data)[0]
-    
-            transaction = I2CTransaction(
-                deviceAddress=self._Yaw_I2C_Address,
-                registerAddress=self._register_map["CURRENT_ANGLE"],
-                readCount=4 #something related to I2C, im not really sure what it does but its needed? check later.
-            )
-    
-            self._I2C_Handler.submitTransaction(transaction)
-            return I2CResult(transaction,decodeData)
+
+    def readCurrentYaw(self) -> I2CResult[float]:
+        def decode_data(data: bytes) -> float:
+            return unpack("<f", data)[0]
+
+        transaction = I2CTransaction(
+            deviceAddress=self._Yaw_I2C_Address,
+            registerAddress=gimbalControllerRegisterMap["CURRENT_ANGLE"],
+            readCount=4
+        )
+
+        self._I2C_Handler.submitTransaction(transaction)
+        return I2CResult(transaction, decode_data)

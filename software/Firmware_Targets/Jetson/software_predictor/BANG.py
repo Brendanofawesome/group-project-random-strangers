@@ -4,10 +4,8 @@ from queue import Queue
 import sys
 from pathlib import Path
 
-TESTMODE = True #for testing the pipeline w/o physical camera inputs. 
 
 JETSON_DIR = Path(__file__).resolve().parent.parent
-
 sys.path.insert(0, str(JETSON_DIR))
 
 from I2C_Driver.I2C_Handler import (
@@ -15,9 +13,23 @@ from I2C_Driver.I2C_Handler import (
     Jetson_I2C_Handler,
     I2CResult
 )
+from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
+    GimbalControllerDriver
+)
 
 from I2C_Driver.I2C_Devices.Jetson_Flywheel_Controller_Driver import (
     FlywheelControllerDriver
+)
+YAW_ADDRESS = 0x54
+PITCH_ADDRESS = 0x55
+
+i2cHandler = Jetson_I2C_Handler(10)
+i2cHandler.startDriverThread()
+
+gimbalDriver = GimbalControllerDriver(
+    i2cHandler,
+    YAW_ADDRESS,
+    PITCH_ADDRESS
 )
 
 from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
@@ -27,8 +39,7 @@ from I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import (
 YAW_ADDRESS = 0x54
 PITCH_ADDRESS = 0x55
 
-i2cHandler = Jetson_I2C_Handler(1)
-i2cHandler.startDriverThread()
+#prevoiusly had another Jetson bus declartion here, removed by copilot. bus 1.
 
 gimbalDriver = GimbalControllerDriver(
     i2cHandler,
@@ -92,22 +103,31 @@ flywheelDriver = FlywheelControllerDriver(
 angleTolerance = math.radians(1.0)
 
 
-def gimbalTARGET ( 
-    targetYaw, 
-    targetPitch, 
-    currentYaw = None,
-    currentPitch = None
-): 
-
-    if TESTMODE: 
-    #    print("[TEST] Simulating gimbal at target")
-        currentYaw = targetYaw
-        currentPitch = targetPitch
+def gimbalTARGET(
+    targetYaw,
+    targetPitch,
+    currentYaw,
+    currentPitch
+):
     return (
         abs(targetYaw - currentYaw) <= angleTolerance
-        and 
+        and
         abs(targetPitch - currentPitch) <= angleTolerance
     )
+    
+
+def setGimbalTarget(yaw, pitch):
+    gimbalDriver.set_target_angles(
+        yaw,
+        pitch
+    )
+
+
+def getCurrentGimbalAngles():
+    currentYaw = gimbalDriver.readCurrentYaw().result()
+    currentPitch = gimbalDriver.readCurrentPitch().result()
+
+    return currentYaw, currentPitch
 
 fired = False
 
@@ -117,7 +137,7 @@ def fire(): #flywheelDriver import here prveiously
     if fired:
         return False
 
-    flywheelDriver.fireSolenoid
+    flywheelDriver.fireSolenoid().result #fix here, forgot paraenthesis and was not calling the function correctly
     print("[LAUNCHER] FIRE command sent")
 
     fired = True
@@ -140,4 +160,6 @@ def reset ():
     global fired
     fired=False
     print("[LAUNCHER] Fire state reset")
+
+
 
