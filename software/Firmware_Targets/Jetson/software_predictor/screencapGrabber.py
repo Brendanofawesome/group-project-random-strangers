@@ -707,7 +707,13 @@ def generate_frames():
                         targetYaw,
                         targetPitch
                     )
+                    print("[DEBUG] sending gimbal target") #temp debuggimg code
+                    BANG.setGimbalTarget(targetYaw, targetPitch)
 
+                    print("[DEBUG] target sent, reading angles")
+                    currentYaw, currentPitch = BANG.getCurrentGimbalAngles()
+
+                    print("[DEBUG] angles received", currentYaw, currentPitch)
                     currentYaw, currentPitch = BANG.getCurrentGimbalAngles()
 
                     if BANG.gimbalTARGET(
