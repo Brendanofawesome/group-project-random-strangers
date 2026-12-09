@@ -52,6 +52,12 @@ typedef struct {
   uint32_t hw_interrupt_raw;
   uint32_t hw_interrupt_enable;
   uint32_t hw_stretch;
+  uint32_t timeout_events;
+  uint32_t recoveries;
+  uint32_t last_timeout_status;
+  uint32_t last_timeout_mask;
+  int8_t scl_level;
+  int8_t sda_level;
 } c3local_i2c_diagnostics_t;
 
 bool c3local_i2cGetDiagnostics(uint8_t num, c3local_i2c_diagnostics_t *out);

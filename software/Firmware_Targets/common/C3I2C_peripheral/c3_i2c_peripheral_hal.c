@@ -1,9 +1,6 @@
 // Local fork of Arduino-ESP32 3.3.12; modified 2026-11-30.
 // Public symbols are prefixed c3local_; C3 RX precedes TX; fresh reads reset pending TX data.
-// Diagnostic revision 3 (manual TX rearm): typed ISR wake flags and RX FIFO refresh.
-// The earlier experimental short-read cleanup is retained for observation.
-// No FSM reset is added. Initialization and completed reads pulse TRANS_START.
-// This follows the documented manual-start sequence; hardware verification is pending.
+// Diagnostic revision 6: use the ESP-IDF slave SDA timing.
 // Copyright 2015-2021 Espressif Systems (Shanghai) PTE LTD
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -42,6 +39,7 @@
 #include "esp_idf_version.h"
 #include "esp_attr.h"
 #include "rom/gpio.h"
+#include "soc/gpio_pins.h"
 #include "soc/gpio_sig_map.h"
 #include "hal/gpio_types.h"
 #include "driver/gpio.h"
@@ -89,6 +87,10 @@
 #endif
 
 #define I2C_SLAVE_USE_RX_QUEUE 0  // 1: Queue, 0: RingBuffer
+// The IDF legacy mask covers bits 0–15. Clock stretch is bit 16 on C3.
+#define C3_I2C_INTERRUPT_MASK (I2C_LL_INTR_MASK | I2C_SLAVE_STRETCH_INT_ENA)
+#define C3_I2C_TIMEOUT_INTERRUPTS (I2C_TIME_OUT_INT_ENA | I2C_SCL_ST_TO_INT_ENA | I2C_SCL_MAIN_ST_TO_INT_ENA)
+#define C3_I2C_TIMEOUT_EXPONENT 20  // 2^20 I2C module clock cycles
 
 #ifdef CONFIG_IDF_TARGET_ESP32P4
 #define I2C_SCL_IDX(p) ((p == 0) ? I2C0_SCL_PAD_OUT_IDX : ((p == 1) ? I2C1_SCL_PAD_OUT_IDX : 0))
@@ -110,7 +112,8 @@
 
 enum {
   I2C_SLAVE_EVT_RX,
-  I2C_SLAVE_EVT_TX
+  I2C_SLAVE_EVT_TX,
+  I2C_SLAVE_EVT_RECOVER
 };
 
 typedef struct i2c_slave_struct_t {
@@ -131,6 +134,7 @@ typedef struct i2c_slave_struct_t {
 #endif
   QueueHandle_t tx_queue;
   uint32_t rx_data_count;
+  volatile bool recovery_pending;
 #if !CONFIG_DISABLE_HAL_LOCKS
   SemaphoreHandle_t lock;
 #endif
@@ -146,19 +150,9 @@ typedef union {
 } i2c_slave_queue_event_t;
 
 static i2c_slave_struct_t _i2c_bus_array[SOC_HP_I2C_NUM] = {
-  {&I2C0, 0, -1, -1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
-#if !CONFIG_DISABLE_HAL_LOCKS
-   ,
-   NULL
-#endif
-  },
+  {.dev = &I2C0, .num = 0, .sda = -1, .scl = -1},
 #if SOC_HP_I2C_NUM > 1
-  {&I2C1, 1, -1, -1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0
-#if !CONFIG_DISABLE_HAL_LOCKS
-   ,
-   NULL
-#endif
-  }
+  {.dev = &I2C1, .num = 1, .sda = -1, .scl = -1},
 #endif
 };
 
@@ -179,13 +173,13 @@ static i2c_slave_struct_t _i2c_bus_array[SOC_HP_I2C_NUM] = {
 // Read-only diagnostics. Writers run on the C3's single CPU; the getter
 // disables interrupts/scheduling briefly while copying each snapshot.
 static volatile c3local_i2c_diagnostics_t c3_diag;
-static portMUX_TYPE c3_diag_mux = portMUX_INITIALIZER_UNLOCKED;
+static portMUX_TYPE c3_i2c_mux = portMUX_INITIALIZER_UNLOCKED;
 
 bool c3local_i2cGetDiagnostics(uint8_t num, c3local_i2c_diagnostics_t *out) {
   if (num >= SOC_HP_I2C_NUM || out == NULL) return false;
   i2c_slave_struct_t *i2c = &_i2c_bus_array[num];
   if (i2c->event_queue == NULL) return false;
-  portENTER_CRITICAL(&c3_diag_mux);
+  portENTER_CRITICAL(&c3_i2c_mux);
   out->revision = c3_diag.revision;
   out->interrupts = c3_diag.interrupts;
   out->read_events = c3_diag.read_events;
@@ -209,14 +203,20 @@ bool c3local_i2cGetDiagnostics(uint8_t num, c3local_i2c_diagnostics_t *out) {
   out->hw_interrupt_raw = c3_diag.hw_interrupt_raw;
   out->hw_interrupt_enable = c3_diag.hw_interrupt_enable;
   out->hw_stretch = c3_diag.hw_stretch;
-  out->revision = 3;
+  out->revision = 6;
+  out->timeout_events = c3_diag.timeout_events;
+  out->recoveries = c3_diag.recoveries;
+  out->last_timeout_status = c3_diag.last_timeout_status;
+  out->last_timeout_mask = c3_diag.last_timeout_mask;
   out->hw_ctr = i2c->dev->ctr.val;
   out->hw_status = i2c->dev->sr.val;
   out->hw_fifo_state = i2c->dev->fifo_st.val;
   out->hw_interrupt_raw = i2c->dev->int_raw.val;
   out->hw_interrupt_enable = i2c->dev->int_ena.val;
   out->hw_stretch = i2c->dev->scl_stretch_conf.val;
-  portEXIT_CRITICAL(&c3_diag_mux);
+  out->scl_level = (i2c->scl >= 0) ? gpio_get_level(i2c->scl) : -1;
+  out->sda_level = (i2c->sda >= 0) ? gpio_get_level(i2c->sda) : -1;
+  portEXIT_CRITICAL(&c3_i2c_mux);
   return true;
 }
 
@@ -287,7 +287,8 @@ static bool i2c_slave_check_line_state(int8_t sda, int8_t scl);
 static bool i2c_slave_attach_gpio(i2c_slave_struct_t *i2c, int8_t sda, int8_t scl);
 static bool i2c_slave_detach_gpio(i2c_slave_struct_t *i2c);
 static bool i2c_slave_set_frequency(i2c_slave_struct_t *i2c, uint32_t clk_speed);
-static BaseType_t i2c_slave_send_event(i2c_slave_struct_t *i2c, i2c_slave_queue_event_t *event);
+static void i2c_slave_arm(i2c_slave_struct_t *i2c);
+static bool i2c_slave_send_event(i2c_slave_struct_t *i2c, i2c_slave_queue_event_t *event, BaseType_t *task_woken);
 static BaseType_t i2c_slave_handle_tx_fifo_empty(i2c_slave_struct_t *i2c);
 static BaseType_t i2c_slave_handle_rx_fifo_full(i2c_slave_struct_t *i2c, uint32_t len);
 static size_t i2c_slave_read_rx(i2c_slave_struct_t *i2c, uint8_t *data, size_t len);
@@ -428,8 +429,13 @@ esp_err_t c3local_i2cSlaveInit(uint8_t num, int sda, int scl, uint16_t slaveID, 
   i2c_ll_slave_set_fifo_mode(i2c->dev, true);
 #endif
   i2c_ll_set_slave_addr(i2c->dev, slaveID, false);
-  i2c_ll_set_tout(i2c->dev, I2C_LL_MAX_TIMEOUT);
   i2c_slave_set_frequency(i2c, frequency);
+  // Setting the bus timing writes its own timeout. Apply ours afterward.
+  i2c_ll_set_tout(i2c->dev, C3_I2C_TIMEOUT_EXPONENT);
+  // Both state-machine timers run independently of the SCL line timer.
+  // Give all three the same time budget for slave clock stretching.
+  i2c->dev->scl_st_time_out.scl_st_to = C3_I2C_TIMEOUT_EXPONENT;
+  i2c->dev->scl_main_st_time_out.scl_main_st_to = C3_I2C_TIMEOUT_EXPONENT;
 
   if (!i2c_slave_check_line_state(sda, scl)) {
     log_e("bad pin state");
@@ -445,8 +451,8 @@ esp_err_t c3local_i2cSlaveInit(uint8_t num, int sda, int scl, uint16_t slaveID, 
     goto fail;
   }
 
-  i2c_ll_disable_intr_mask(i2c->dev, I2C_LL_INTR_MASK);
-  i2c_ll_clear_intr_mask(i2c->dev, I2C_LL_INTR_MASK);
+  i2c_ll_disable_intr_mask(i2c->dev, C3_I2C_INTERRUPT_MASK);
+  i2c_ll_clear_intr_mask(i2c->dev, C3_I2C_INTERRUPT_MASK);
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 2)
   i2c_ll_enable_fifo_mode(i2c->dev, true);
 #else
@@ -477,13 +483,9 @@ esp_err_t c3local_i2cSlaveInit(uint8_t num, int sda, int scl, uint16_t slaveID, 
     }
   }
 
-  i2c_ll_txfifo_rst(i2c->dev);
-  i2c_ll_rxfifo_rst(i2c->dev);
-  i2c_ll_slave_enable_rx_it(i2c->dev);
-  i2c_ll_set_stretch(i2c->dev, 0x3FF);
-  i2c_ll_update(i2c->dev);
-  // Auto-start is disabled on C3: arm TX before the first address match.
-  i2c_ll_start_trans(i2c->dev);
+  portENTER_CRITICAL(&c3_i2c_mux);
+  i2c_slave_arm(i2c);
+  portEXIT_CRITICAL(&c3_i2c_mux);
   if (!perimanSetPinBus(sda, ESP32_BUS_TYPE_I2C_SLAVE_SDA, (void *)(i2c->num + 1), i2c->num, -1)
       || !perimanSetPinBus(scl, ESP32_BUS_TYPE_I2C_SLAVE_SCL, (void *)(i2c->num + 1), i2c->num, -1)) {
     i2cSlaveDetachBus((void *)(i2c->num + 1));
@@ -545,6 +547,10 @@ size_t c3local_i2cSlaveWrite(uint8_t num, const uint8_t *buf, uint32_t len, uint
     return 0;
   }
   I2C_SLAVE_MUTEX_LOCK();
+  if (i2c->recovery_pending) {
+    I2C_SLAVE_MUTEX_UNLOCK();
+    return 0;
+  }
 #if CONFIG_IDF_TARGET_ESP32
   i2c_ll_slave_disable_tx_it(i2c->dev);
   uint32_t txfifo_len = 0;
@@ -579,7 +585,11 @@ size_t c3local_i2cSlaveWrite(uint8_t num, const uint8_t *buf, uint32_t len, uint
       }
       //no need to enable TX_EMPTY if tx_queue is empty
       if (to_queue) {
-        i2c_ll_slave_enable_tx_it(i2c->dev);
+        portENTER_CRITICAL(&c3_i2c_mux);
+        if (!i2c->recovery_pending) {
+          i2c_ll_slave_enable_tx_it(i2c->dev);
+        }
+        portEXIT_CRITICAL(&c3_i2c_mux);
       }
     }
   }
@@ -596,10 +606,10 @@ size_t c3local_i2cSlaveWrite(uint8_t num, const uint8_t *buf, uint32_t len, uint
 //=====================================================================================================================
 
 static void i2c_slave_free_resources(i2c_slave_struct_t *i2c) {
+  i2c_ll_disable_intr_mask(i2c->dev, C3_I2C_INTERRUPT_MASK);
+  i2c_ll_clear_intr_mask(i2c->dev, C3_I2C_INTERRUPT_MASK);
   i2c_slave_detach_gpio(i2c);
   i2c_ll_set_slave_addr(i2c->dev, 0, false);
-  i2c_ll_disable_intr_mask(i2c->dev, I2C_LL_INTR_MASK);
-  i2c_ll_clear_intr_mask(i2c->dev, I2C_LL_INTR_MASK);
 
   if (i2c->intr_handle) {
     esp_intr_free(i2c->intr_handle);
@@ -634,6 +644,7 @@ static void i2c_slave_free_resources(i2c_slave_struct_t *i2c) {
   }
 
   i2c->rx_data_count = 0;
+  i2c->recovery_pending = false;
 }
 
 static bool i2c_slave_set_frequency(i2c_slave_struct_t *i2c, uint32_t clk_speed) {
@@ -667,6 +678,9 @@ static bool i2c_slave_set_frequency(i2c_slave_struct_t *i2c, uint32_t clk_speed)
   i2c_ll_set_txfifo_empty_thr(i2c->dev, a);
   i2c_ll_set_rxfifo_full_thr(i2c->dev, SOC_I2C_FIFO_LEN - a);
   i2c_ll_master_set_bus_timing(i2c->dev, &clk_cal);
+  // The host provides SCL. Match the ESP-IDF slave SDA sample and hold
+  // timings instead of using the offsets computed from a master bit period.
+  i2c_ll_set_sda_timing(i2c->dev, 10, 10);
   i2c_ll_master_set_filter(i2c->dev, 3);
   return true;
 }
@@ -758,34 +772,67 @@ static bool i2c_slave_attach_gpio(i2c_slave_struct_t *i2c, int8_t sda, int8_t sc
   return true;
 }
 
+static void i2c_slave_isolate_gpio(i2c_slave_struct_t *i2c) {
+  // The GPIO output latches were set high at attach time. In open-drain
+  // mode they release the pads as soon as the I2C outputs are disconnected.
+  if (i2c->scl >= 0) {
+    gpio_matrix_out(i2c->scl, SIG_GPIO_OUT_IDX, false, false);
+    gpio_matrix_in(GPIO_MATRIX_CONST_ONE_INPUT, I2C_SCL_IDX(i2c->num), false);
+  }
+  if (i2c->sda >= 0) {
+    gpio_matrix_out(i2c->sda, SIG_GPIO_OUT_IDX, false, false);
+    gpio_matrix_in(GPIO_MATRIX_CONST_ONE_INPUT, I2C_SDA_IDX(i2c->num), false);
+  }
+}
+
 static bool i2c_slave_detach_gpio(i2c_slave_struct_t *i2c) {
   if (i2c == NULL) {
     log_e("no control Block");
     return false;
   }
+  i2c_slave_isolate_gpio(i2c);
   if (i2c->scl >= 0) {
-    gpio_matrix_out(i2c->scl, 0x100, false, false);
-    gpio_matrix_in(0x30, I2C_SCL_IDX(i2c->num), false);
     i2c_slave_gpio_mode(i2c->scl, GPIO_MODE_INPUT);
     i2c->scl = -1;  // un attached
   }
   if (i2c->sda >= 0) {
-    gpio_matrix_out(i2c->sda, 0x100, false, false);
-    gpio_matrix_in(0x30, I2C_SDA_IDX(i2c->num), false);
     i2c_slave_gpio_mode(i2c->sda, GPIO_MODE_INPUT);
     i2c->sda = -1;  // un attached
   }
   return true;
 }
 
-static BaseType_t i2c_slave_send_event(i2c_slave_struct_t *i2c, i2c_slave_queue_event_t *event) {
-  BaseType_t pxHigherPriorityTaskWoken = pdFALSE;
-  if (i2c->event_queue) {
-    if (xQueueSendFromISR(i2c->event_queue, event, &pxHigherPriorityTaskWoken) != pdTRUE) {
-      ++c3_diag.queue_failures;
-    }
+static void i2c_slave_arm(i2c_slave_struct_t *i2c) {
+  i2c_ll_txfifo_rst(i2c->dev);
+  i2c_ll_rxfifo_rst(i2c->dev);
+  i2c_ll_clear_intr_mask(i2c->dev, C3_I2C_INTERRUPT_MASK);
+  i2c_ll_set_stretch(i2c->dev, 0x3FF);
+  i2c_ll_update(i2c->dev);
+  // Manual TX start must be armed before the next address match.
+  i2c_ll_start_trans(i2c->dev);
+  i2c_ll_slave_enable_rx_it(i2c->dev);
+  i2c_ll_enable_intr_mask(i2c->dev, C3_I2C_TIMEOUT_INTERRUPTS);
+}
+
+static void i2c_slave_abort_from_isr(i2c_slave_struct_t *i2c, BaseType_t *task_woken) {
+  i2c->recovery_pending = true;
+  i2c_ll_disable_intr_mask(i2c->dev, C3_I2C_INTERRUPT_MASK);
+  i2c_slave_isolate_gpio(i2c);
+  i2c_ll_stretch_clr(i2c->dev);
+  i2c_ll_master_fsm_rst(i2c->dev);
+  i2c_ll_clear_intr_mask(i2c->dev, C3_I2C_INTERRUPT_MASK);
+
+  // Wake an idle worker. A full queue already gives it work to drain.
+  const i2c_slave_queue_event_t event = {.event = I2C_SLAVE_EVT_RECOVER};
+  xQueueSendFromISR(i2c->event_queue, &event, task_woken);
+}
+
+static bool i2c_slave_send_event(i2c_slave_struct_t *i2c, i2c_slave_queue_event_t *event, BaseType_t *task_woken) {
+  if (xQueueSendFromISR(i2c->event_queue, event, task_woken) == pdTRUE) {
+    return true;
   }
-  return pxHigherPriorityTaskWoken;
+  ++c3_diag.queue_failures;
+  return false;
 }
 
 static BaseType_t i2c_slave_handle_tx_fifo_empty(i2c_slave_struct_t *i2c) {
@@ -841,13 +888,29 @@ static void i2c_slave_isr_handler(void *arg) {
 
   uint32_t activeInt = 0;
   i2c_ll_get_intr_mask(i2c->dev, &activeInt);
+  if (!activeInt) {
+    return;
+  }
   i2c_ll_clear_intr_mask(i2c->dev, activeInt);
-  uint32_t rx_fifo_len = 0;
-  i2c_ll_get_rxfifo_cnt(i2c->dev, &rx_fifo_len);
-  bool slave_rw = i2c_ll_slave_rw(i2c->dev);
   ++c3_diag.interrupts;
   c3_diag.last_interrupt_mask = activeInt;
   c3_diag.last_interrupt_status = i2c->dev->sr.val;
+
+  uint32_t timeout_mask = activeInt & C3_I2C_TIMEOUT_INTERRUPTS;
+  if (timeout_mask) {
+    ++c3_diag.timeout_events;
+    c3_diag.last_timeout_status = c3_diag.last_interrupt_status;
+    c3_diag.last_timeout_mask = timeout_mask;
+    i2c_slave_abort_from_isr(i2c, &pxHigherPriorityTaskWoken);
+    if (pxHigherPriorityTaskWoken) {
+      portYIELD_FROM_ISR();
+    }
+    return;
+  }
+
+  uint32_t rx_fifo_len = 0;
+  i2c_ll_get_rxfifo_cnt(i2c->dev, &rx_fifo_len);
+  bool slave_rw = i2c_ll_slave_rw(i2c->dev);
 
   if (activeInt & I2C_RXFIFO_WM_INT_ENA) {  // RX FiFo Full
     pxHigherPriorityTaskWoken |= i2c_slave_handle_rx_fifo_full(i2c, rx_fifo_len);
@@ -867,7 +930,7 @@ static void i2c_slave_isr_handler(void *arg) {
       event.event = I2C_SLAVE_EVT_RX;
       event.stop = !slave_rw;
       event.param = i2c->rx_data_count;
-      pxHigherPriorityTaskWoken |= i2c_slave_send_event(i2c, &event);
+      i2c_slave_send_event(i2c, &event, &pxHigherPriorityTaskWoken);
       //Zero RX count
       i2c->rx_data_count = 0;
     }
@@ -877,7 +940,7 @@ static void i2c_slave_isr_handler(void *arg) {
         //SEND TX Event
         i2c_slave_queue_event_t event = {0};
         event.event = I2C_SLAVE_EVT_TX;
-        pxHigherPriorityTaskWoken |= i2c_slave_send_event(i2c, &event);
+        i2c_slave_send_event(i2c, &event, &pxHigherPriorityTaskWoken);
       }
 #else
       //reset TX data
@@ -927,19 +990,23 @@ static void i2c_slave_isr_handler(void *arg) {
         rx_event.event = I2C_SLAVE_EVT_RX;
         rx_event.stop = false;
         rx_event.param = i2c->rx_data_count;
-        pxHigherPriorityTaskWoken |= i2c_slave_send_event(i2c, &rx_event);
+        i2c_slave_send_event(i2c, &rx_event, &pxHigherPriorityTaskWoken);
         i2c->rx_data_count = 0;
       }
 #endif
       //SEND TX Event
       i2c_slave_queue_event_t event = {0};
       event.event = I2C_SLAVE_EVT_TX;
-      pxHigherPriorityTaskWoken |= i2c_slave_send_event(i2c, &event);
-      //will clear after execution
+      if (!i2c_slave_send_event(i2c, &event, &pxHigherPriorityTaskWoken)) {
+        i2c_slave_abort_from_isr(i2c, &pxHigherPriorityTaskWoken);
+        // The FIFO watermark in this snapshot belongs to the aborted transfer.
+        activeInt &= ~I2C_TXFIFO_WM_INT_ENA;
+      }
     } else if (cause == I2C_STRETCH_CAUSE_TX_FIFO_EMPTY) {
       pxHigherPriorityTaskWoken |= i2c_slave_handle_tx_fifo_empty(i2c);
       i2c_ll_stretch_clr(i2c->dev);
     } else if (cause == I2C_STRETCH_CAUSE_RX_FIFO_FULL) {
+      i2c_ll_get_rxfifo_cnt(i2c->dev, &rx_fifo_len);
       pxHigherPriorityTaskWoken |= i2c_slave_handle_rx_fifo_full(i2c, rx_fifo_len);
       i2c_ll_stretch_clr(i2c->dev);
     }
@@ -1003,6 +1070,34 @@ static size_t i2c_slave_read_rx(i2c_slave_struct_t *i2c, uint8_t *data, size_t l
 #endif
 }
 
+static void i2c_slave_finish_recovery(i2c_slave_struct_t *i2c) {
+  I2C_SLAVE_MUTEX_LOCK();
+  xQueueReset(i2c->tx_queue);
+  // The worker has delivered all RX events that were queued before the
+  // abort. Discard only bytes still waiting for a transaction boundary.
+#if I2C_SLAVE_USE_RX_QUEUE
+  xQueueReset(i2c->rx_queue);
+#else
+  size_t len;
+  void *data;
+  while ((data = xRingbufferReceive(i2c->rx_ring_buf, &len, 0)) != NULL) {
+    vRingbufferReturnItem(i2c->rx_ring_buf, data);
+  }
+#endif
+  i2c->rx_data_count = 0;
+
+  portENTER_CRITICAL(&c3_i2c_mux);
+  i2c_slave_arm(i2c);
+  gpio_matrix_in(i2c->sda, I2C_SDA_IDX(i2c->num), false);
+  gpio_matrix_in(i2c->scl, I2C_SCL_IDX(i2c->num), false);
+  gpio_matrix_out(i2c->sda, I2C_SDA_IDX(i2c->num), false, false);
+  gpio_matrix_out(i2c->scl, I2C_SCL_IDX(i2c->num), false, false);
+  i2c->recovery_pending = false;
+  ++c3_diag.recoveries;
+  portEXIT_CRITICAL(&c3_i2c_mux);
+  I2C_SLAVE_MUTEX_UNLOCK();
+}
+
 static void i2c_slave_task(void *pv_args) {
   i2c_slave_struct_t *i2c = (i2c_slave_struct_t *)pv_args;
   i2c_slave_queue_event_t event = {0};
@@ -1010,6 +1105,9 @@ static void i2c_slave_task(void *pv_args) {
   bool stop = false;
   uint8_t *data = NULL;
   for (;;) {
+    if (i2c->recovery_pending && uxQueueMessagesWaiting(i2c->event_queue) == 0) {
+      i2c_slave_finish_recovery(i2c);
+    }
     if (xQueueReceive(i2c->event_queue, &event, portMAX_DELAY) == pdTRUE) {
       // Write
       if (event.event == I2C_SLAVE_EVT_RX) {
@@ -1030,12 +1128,14 @@ static void i2c_slave_task(void *pv_args) {
         free(data);
 
         // Read
-      } else if (event.event == I2C_SLAVE_EVT_TX) {
+      } else if (event.event == I2C_SLAVE_EVT_TX && !i2c->recovery_pending) {
         if (i2c->request_callback) {
           ++c3_diag.read_callbacks;
           i2c->request_callback(i2c->num, i2c->arg);
         }
-        i2c_ll_stretch_clr(i2c->dev);
+        if (!i2c->recovery_pending) {
+          i2c_ll_stretch_clr(i2c->dev);
+        }
       }
     }
   }

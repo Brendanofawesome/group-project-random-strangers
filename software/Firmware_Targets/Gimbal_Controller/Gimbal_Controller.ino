@@ -1,7 +1,6 @@
 #include <Arduino.h>
 #include <SimpleFOC.h>
 #include <math.h>
-#include <string.h>
 
 #include "config.h"
 #include "I2C_Driver.h"
@@ -14,44 +13,43 @@
 
 #include "analog_hall_sensor.h"
 #include "MT6816.h"
-// Gimbal Controller main program
-// Two main functions: setup() and loop()
-// setup() is called once when ESP32 starts 
-// loop() is called continuoualy to read sensor angle, update registers, and chack status
 
-static float zero_offset = IS_PITCH ? PITCH_STATIC_OFFSET : YAW_STATIC_OFFSET;
 
-// Status values for the ESP32
-constexpr uint8_t STATUS_NOT_READY = 0;
-constexpr uint8_t STATUS_READY = 1;
-constexpr uint8_t STATUS_SENSOR_ERROR = 2;
+static float zeroShaftAngle = IS_PITCH ? PITCH_STATIC_OFFSET : YAW_STATIC_OFFSET;
 
 static analog_hall_sensor analog_sensor;
-static MT6816_custom magnetic_encoder(HALL_SENSOR_CS_PIN, 500000); //500kHz
+static MT6816_custom magnetic_encoder(HALL_SENSOR_CS_PIN, 500000); // 500 kHz
 static Sensor* selected_sensor = IS_PITCH ? static_cast<Sensor*>(&magnetic_encoder) : static_cast<Sensor*>(&analog_sensor);
+
 
 Commander commander('\n', false);
 
-static float last_target_angle = NAN;
-
-//all normal position commands should use the same fixed relative range [0, 2PI].
-static void setRelativeTargetAngle(float angle) {
-    if (!isfinite(angle)) return;
-
-    angle = fminf(fmaxf(angle, 0.0f), _2PI);
-    const float absoluteTarget = angle + zero_offset;
-    if (!isfinite(absoluteTarget)) return;
-
-    setMotorTargetAngle(absoluteTarget);
-    setI2CTargetAngle(angle);
-    last_target_angle = angle;
+static bool isPositionControl() {
+    const auto controller = getMotor()->controller;
+    return controller == MotionControlType::angle || controller == MotionControlType::angle_nocascade;
 }
 
-//Called once when the ESP32 starts up
-void setup() {
+static float nearestEquivalentAngle(float angle, float reference) {
+    const float turns = roundf((reference - angle) / _2PI);
+    return angle + turns * _2PI;
+}
 
-    if(DEBUG){
-        // Start serial communication for debugging
+static bool setRelativeTargetAngle(float relativeAngle, float currentAngle) {
+    if (!isfinite(relativeAngle)) return false;
+
+    float target = zeroShaftAngle + relativeAngle;
+    if (IS_YAW) {
+        // Pick the equivalent target nearest the current multi-turn shaft angle.
+        target = nearestEquivalentAngle(target, currentAngle);
+    }
+
+    if (!isfinite(target)) return false;
+    setMotorTargetAngle(target);
+    return true;
+}
+
+void setup() {
+    if (DEBUG) {
         Serial.begin(115200);
         if (TARGET == Axis::Pitch) {
             Serial.println("Starting Gimbal ESP32 (PITCH)...");
@@ -62,129 +60,128 @@ void setup() {
         }
 
         SimpleFOCDebug::enable(&Serial);
-
         delay(500);
+
+        #if defined(CONFIG_IDF_TARGET_ESP32C3)
+        commander.add('I', printDebug, "Print I2C Debug");
+        #endif
     }
 
-    // Initialize I2C communication
     if (!initialize_i2c()) {
-        if(DEBUG) Serial.println("I2C initialization failed!");
+        if (DEBUG) Serial.println("I2C initialization failed!");
         getMotor()->disable();
-
-        // Stop here because communication failed
         while (true) {
             delay(1000);
         }
     }
-    
+    if (DEBUG) Serial.println("I2C initialized successfully!");
 
-    if(DEBUG) Serial.println("I2C initialized successfully!");
-
-
-    //initialize the selected sensor
-    if (IS_YAW) { //yaw controller
-        analog_sensor.init(); //yaw uses analog
-        //analog_sensor.debugCharacterize();
+    if (IS_YAW) {
+        analog_sensor.init();
     } else if (IS_PITCH) {
         SPI.begin(HALL_SENSOR_CLK_PIN, HALL_SENSOR_MISO_PIN, HALL_SENSOR_MOSI_PIN, HALL_SENSOR_CS_PIN);
         gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_CLK_PIN), GPIO_DRIVE_CAP_0);
         gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_MOSI_PIN), GPIO_DRIVE_CAP_0);
-        gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_CS_PIN), GPIO_DRIVE_CAP_0);
         magnetic_encoder.init(&SPI);
         gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_CLK_PIN), GPIO_DRIVE_CAP_0);
         gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_MOSI_PIN), GPIO_DRIVE_CAP_0);
-        gpio_set_drive_capability(static_cast<gpio_num_t>(HALL_SENSOR_CS_PIN), GPIO_DRIVE_CAP_0);
     } else {
-        if(DEBUG) Serial.println("Axis not selected!");
-
-        //Stop here because control method is not defined
+        if (DEBUG) Serial.println("Axis not selected!");
         while (true) {
             delay(1000);
         }
     }
 
-    // Initialize motor control
-    if(!initializeMotorControl(selected_sensor, DEBUG ? &commander : nullptr)) {
-        if(DEBUG) Serial.println("Motor control initialization failed!");
-        // Stop here because motor control initialization failed
+    if (!initializeMotorControl(selected_sensor, DEBUG ? &commander : nullptr)) {
+        if (DEBUG) Serial.println("Motor control initialization failed!");
         while (true) {
             delay(1000);
         }
     }
 
-    
-    if(IS_YAW){ // Home YAW Motor
+    if (IS_YAW) {
         initializeHomingSensor();
-        if(!home(getMotor()) || !isHomed()){
-            if(DEBUG) Serial.println("Motor homing failed!");
+        if (!home(getMotor()) || !isHomed()) {
+            if (DEBUG) Serial.println("Motor homing failed!");
             getMotor()->disable();
-
-            while(true) {
+            while (true) {
                 delay(1000);
             }
         }
 
-        zero_offset += getHomeOffset();
-        if(DEBUG) Serial.printf("Home Offset: %.4f, Total Offset: %.4f\n", getHomeOffset(), zero_offset);
+        zeroShaftAngle = YAW_STATIC_OFFSET + getHomeOffset();
+        if (DEBUG) Serial.printf("Home Offset: %.4f, Total Offset: %.4f\n", getHomeOffset(), zeroShaftAngle);
     }
 
     #ifdef doAutoTune
-        if(!DEBUG){
-            Serial.begin(115200); //serial is required for autotuner 
+        if (!DEBUG) {
+            Serial.begin(115200);
         }
         Serial.println("Starting autotune");
         runTune(getMotor());
     #endif
 
-    //get current number of recorded rotations to cancel out
     getMotor()->loopFOC();
-    const float current_angle = getMotor()->shaftAngle();
-    if (!isfinite(current_angle) || !isfinite(zero_offset)) {
+    getMotor()->sensor->update();
+    const float currentAngle = getMotor()->shaftAngle();
+    if (!isfinite(currentAngle) || !isfinite(zeroShaftAngle)) {
         if (DEBUG) Serial.println("Invalid shaft angle or zero offset!");
         getMotor()->disable();
-
         while (true) {
             delay(1000);
         }
     }
 
-    const float whole_turns = floorf((current_angle - zero_offset) / _2PI);
-    zero_offset += whole_turns * _2PI;
-    setMotorTargetAngle(current_angle);
-    setI2CTargetAngle(fminf(fmaxf(current_angle - zero_offset, 0.0f), _2PI));
-
-    if (DEBUG) {
-        Serial.printf("Offset shifted by %.0f turns to %.4f rad\n", whole_turns, zero_offset);
-        Serial.printf("Absolute target range: %.4f to %.4f rad\n", zero_offset, zero_offset + _2PI);
-        Serial.printf("Current Position: %.4f, Target: %.4f\n", getMotor()->shaftAngle(), getMotor()->target);
+    if (IS_PITCH) {
+        // Align the calibrated pitch zero once, even if startup is just below it.
+        zeroShaftAngle = nearestEquivalentAngle(PITCH_STATIC_OFFSET, currentAngle);
     }
 
-    // Set status to ready
+    // Hold the startup position and publish offset-relative angles before READY.
+    setMotorTargetAngle(currentAngle);
+    const float relativeAngle = currentAngle - zeroShaftAngle;
+    setI2CTargetAngle(relativeAngle);
+    setI2CCurrentAngle(relativeAngle);
+
+    if (DEBUG) {
+        Serial.printf("Zero shaft angle: %.4f rad\n", zeroShaftAngle);
+        if (IS_PITCH) {
+            Serial.printf("Absolute pitch target range: %.4f to %.4f rad\n", zeroShaftAngle, zeroShaftAngle + _2PI);
+        }
+        Serial.printf("Current Position: %.4f, Target: %.4f\n", currentAngle, getMotor()->target);
+    }
+
     setReady(true);
 }
 
-
 void loop() {
-    //do commander if debug
-    if(DEBUG){
+    if (DEBUG) {
         const float previousTarget = getMotorTargetAngle();
         commander.run(Serial);
-        if(previousTarget != getMotorTargetAngle() && (getMotor()->controller == MotionControlType::angle || getMotor()->controller == MotionControlType::angle_nocascade)){
-            setRelativeTargetAngle(getMotorTargetAngle()); //make commander angle relative
-            if(DEBUG) Serial.printf("New target angle: %.4f radians\n", getMotorTargetAngle());
+        const float requestedAngle = getMotorTargetAngle();
+        if (requestedAngle != previousTarget && isPositionControl()) {
+            const float relativeTarget = normalizeI2CTargetAngle(requestedAngle);
+            const float currentAngle = IS_YAW ? getMotor()->shaftAngle() : 0.0f;
+            if (setRelativeTargetAngle(relativeTarget, currentAngle)) {
+                setI2CTargetAngle(relativeTarget);
+                Serial.printf("New target angle: %.4f radians\n", getMotorTargetAngle());
+            } else {
+                setMotorTargetAngle(previousTarget);
+            }
         }
     }
 
-    // Update the target angle
-    float new_target_angle = getI2CTargetAngle();
-    if(std::isfinite(new_target_angle) && new_target_angle != last_target_angle && (getMotor()->controller == MotionControlType::angle || getMotor()->controller == MotionControlType::angle_nocascade)) {
-        setRelativeTargetAngle(new_target_angle);
-        if(DEBUG) Serial.printf("New target angle: %.4f radians, offset to %.4f radians\n", new_target_angle, getMotorTargetAngle());
+    if (isPositionControl()) {
+        const float currentAngle = IS_YAW ? getMotor()->shaftAngle() : 0.0f;
+        float relativeTarget;
+        if (isfinite(currentAngle) && takeI2CTargetAngle(relativeTarget)) {
+            if (setRelativeTargetAngle(relativeTarget, currentAngle) && DEBUG) {
+                Serial.printf("New target angle: %.4f radians, offset to %.4f radians\n",
+                              relativeTarget, getMotorTargetAngle());
+            }
+        }
     }
 
-    // Update the motor control system
     updateMotorControl();
-
-    // Update CURRENT_ANGLE register
-    setI2CCurrentAngle(getMotorCurrentAngle() - zero_offset);
+    setI2CCurrentAngle(getMotorCurrentAngle() - zeroShaftAngle);
 }
