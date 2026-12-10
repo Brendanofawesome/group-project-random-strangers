@@ -1,0 +1,93 @@
+# File changes and verification
+
+## Reconstructed source files
+
+The workspace contained five uploads and no Git checkout. I copied the supplied sources into their canonical `Jetson/` paths and made the changes below. The original uploads were left intact.
+
+| Source upload | Reconstructed path | Changes |
+|---|---|---|
+| `ZedHandler(1).py` | `software_predictor/ZedHandler.py` | Added opt-in person detection and a camera-frame option. Exposed boxes, image pixels, object timestamps and pose timestamps separately. Made capture FPS configurable. Kept the standalone viewer's ball-only defaults. |
+| `projectileMotion(1).py` | `software_predictor/projectileMotion.py` | Moved SDK imports into the standalone path or type checking. Exposed the existing recent-window fit and projectile validity checks for use by the demo. Retained the debug entry point and existing fixed-gravity algorithm. |
+| `I2C_Handler(4).py` | `I2C_Driver/I2C_Handler.py` | Replaced the double dequeue and duplicate transfer implementation with a single worker, an injectable transport and a bounded scheduler. Added due polls, command replacement, completion on error, retry backoff and bus health. Retained the raw `I2CTransaction` and `I2CResult` compatibility entry points. Generic device error polling is now registered explicitly. |
+| `Jetson_Gimbal_Controller_Driver(4).py` | `I2C_Driver/I2C_Devices/Jetson_Gimbal_Controller_Driver.py` | Replaced the combined pitch/yaw class with two independently registered instances of one axis driver in the same file. Kept READY, CURRENT_ANGLE and TARGET_ANGLE encoding. Removed the global header lookup and added response validation. |
+| `address_map_grabber(2).py` | `I2C_Driver/I2C_Devices/address_map_grabber.py` | Always returns `frozendict` and removes the version-dependent branch. Kept the header parser and CLI. |
+
+## New files
+
+| Path under `Jetson/` | Purpose |
+|---|---|
+| `.gitignore` | Excludes credentials, local calibration, bytecode, and ONNX files staged in the demo model directory. |
+| `demo/app.py` | FastAPI routes, WebSocket, rate cap and CLI. |
+| `demo/config.py` | Settings, firmware configuration, model enumeration and persistent calibration. |
+| `demo/session.py` | Atomic single-session ownership, page-close handling and login throttling. |
+| `demo/runtime.py` | Device registration, independent camera and processing threads, write arbitration, parking and shutdown. |
+| `demo/vision.py` | Camera adapter, frame types, projection and preview encoding. |
+| `demo/tracking.py` | Fixed-camera calibration, target selection, pointing control and bounded history. |
+| `demo/simulation.py` | Synthetic camera, ground-truth moving objects and I2C transport with injected faults. |
+| `demo/static/index.html`, `demo/static/dashboard.css`, `demo/static/dashboard.js` | Login, responsive dashboard, fast sliders and interactive 3D canvas. |
+| `demo/.env.example` | Local configuration template. |
+| `demo/requirements.txt`, `demo/requirements-hardware.txt`, `demo/requirements-test.txt` | Runtime, hardware and test dependencies. |
+| `demo/README.md`, `demo/REPORT.md` | Setup, tuning, extension example, change report and verification. |
+| `demo/tests/test_app.py`, `demo/tests/test_i2c.py`, `demo/tests/test_tracking.py` | Simulated app, scheduler and spatial/trajectory tests. |
+
+No files were deleted or renamed.
+
+## Verified in simulation
+
+- **24 automated tests passed** with `python -m unittest discover -s Jetson/demo/tests -v`. The suite covers simultaneous authentication, retained sessions and protected streams, replacing pending setpoints, validation failures, independent device probing and recovery, nonoverlapping I2C transfers, duplicate polling prevention, dummy-device registration and fairness, ambiguous writes, mode-switch races, both parking paths, trajectory validity, bounded history, calibration and JPEG overlays.
+- **Chromium desktop and mobile walkthrough passed.** Verified password sign-in, local assets, setup, JPEG video, both sliders, automatic-mode lockout, the 3D graph's orbit, pan and zoom controls, no-ball parking, mobile width, logout, and graceful server shutdown.
+- JavaScript syntax validation passed with `node --check Jetson/demo/static/dashboard.js`. A launch log confirmed the standalone Uvicorn command ran the simulated service without ZED, I2C hardware, or OpenCV. The stream's configured 20 FPS cap was checked by sending a preview request early and verifying that the server deferred it.
+
+## Physical tests still required
+
+The ZED 2i, Jetson and gimbal controllers were unavailable for this verification. Before enabling the live demonstration, confirm the firmware register numbers, verify the yaw sign on the bench, and test real transactions and timing on the selected Jetson adapter. Check the physical response near pitch endpoints and at the yaw wrap, zero parking during socket loss and no-ball conditions, and the behavior if the bus disconnects mid-move. Confirm native ONNX inference, person and ball detection, timestamp alignment, stable world pose, offline SDK resources, achievable Jetson FPS and acceptable end-to-end tracking latency.
+
+## Changes to the original plan
+
+The fixed camera uses a calibration relative to the stationary gimbal base. World-space trajectories use the ZED pose without gimbal compensation. The application assumes a common aiming pivot and uses the principal pitch solution in automatic mode. Motion controls use radians, fast absolute sliders and optional nudges. The register parser retains `frozendict`. Setup includes a local ONNX chooser and offers camera-free manual operation. Preview encoding uses Pillow, so OpenCV remains optional for the standalone Python viewers. Parking uses zero setpoints and does not rely on a firmware watchdog. Deployment keeps the supplied firmware protocol but requires the operator to supply register values or the firmware header.
+
+
+## Calibration settings update
+
+The dashboard header now includes **Settings**, which opens a dedicated camera-to-gimbal calibration dialog. Operators can save all six offsets before camera setup or during a session. The backend validates and persists the settings, invalidates pending movement using the previous calibration, and applies the new offsets to subsequent aiming commands. Saving retains the selected model and operating mode. Cancel leaves the saved calibration intact.
+
+Modified files for this update are `demo/static/index.html`, `demo/static/dashboard.css`, `demo/static/dashboard.js`, `demo/app.py`, `demo/runtime.py`, `demo/tests/test_app.py`, `demo/README.md`, and `demo/REPORT.md`. No files were added, deleted, or renamed.
+
+Update verification passed all 17 automated tests, including live calibration saving, validation, save failure handling, and restoration after restart. A Chromium walkthrough verified the Settings dialog on desktop and mobile, saving before setup and during automatic mode, canceling edits, and retrieving saved offsets after a page reload. Physical hardware verification remains pending.
+
+
+## LED controls update
+
+Added a 0–20% percentage slider and one-action-per-click button to the hardware panel. Each has an independent Arm switch. LED controls remain available in automatic mode, and the backend accepts LED operations independently of the gimbal mode. Disarming cancels the corresponding controller's queued actions, and disconnect, logout, page closure, and shutdown request both controllers to turn off.
+
+The new `I2C_Driver/I2C_Devices/LED_Controller_Driver.py` is a single in-memory stub driver for both controllers, as requested. Physical addresses and register encodings remain to be supplied when implementing the real LED transactions. The stub commands execute on the existing shared worker, which was used without changes.
+
+Modified files for this update are `demo/runtime.py`, `demo/app.py`, `demo/static/index.html`, `demo/static/dashboard.css`, `demo/static/dashboard.js`, `demo/tests/test_app.py`, `demo/README.md`, and `demo/REPORT.md`. One stub driver was added. No files were deleted or renamed.
+
+Verification passed all 20 automated tests, including independent arming, server range validation, operation in automatic mode, percentage coalescing, cancellation on disarm, session cleanup, and failed action reporting without replay. A desktop and mobile Chromium walkthrough verified both switches, slider endpoints, one action per click, automatic mode availability, independent disarming, and reset on a new session. Physical LED operation remains unverified because the driver is a stub.
+
+
+## Session lifetime update
+
+Removed idle expiration, heartbeat-based expiration, the periodic expiry task, and the heartbeat setting. Sessions stay authenticated while the page is open, including background tabs and temporary socket interruptions. Transport loss still revokes hardware control, parks the gimbal, and disarms both LED stubs.
+
+The page sends an authenticated close notification using a beacon and a WebSocket close reason. Closing or navigating away releases its session after a two-second grace period. A page refresh can reconnect during that period, and a delayed close notification from an earlier connection cannot close a replacement connection. Logout releases the session immediately. Browser crashes or closure while offline may prevent notification and leave a session reserved. Reopening the same browser to log out or restarting the demo releases that reservation.
+
+Modified files are `demo/session.py`, `demo/app.py`, `demo/config.py`, `demo/runtime.py`, `demo/static/dashboard.js`, `demo/.env.example`, `demo/tests/test_app.py`, `demo/README.md`, and `demo/REPORT.md`. No files were added, deleted, or renamed.
+
+Automated verification passed all 22 tests, including a session surviving a simulated day without heartbeats, reconnection with the same cookie, close ownership checks, release after a page-close signal, and refresh protection against delayed close notifications. Physical hardware verification remains pending.
+
+A Chromium walkthrough also passed with an idle background tab sending no traffic for 16 seconds, exceeding the previous default timeout. It verified that a socket interruption and page refresh retain the same authentication cookie, closing an occupied second tab preserves the active session, and closing the controlling page releases the session so another user can sign in.
+
+
+## Live FPS display update
+
+The live feed shows one **Capture / depth** FPS reading from the ZED SDK's `getCurrentFPS()` API, exposed in Python as `get_current_fps()`, and a separate browser **Web** FPS reading. The camera adapter enables the existing ZED handler's SDK sampling and forwards the reported value. Capture and depth share this common reading. Zero is preserved, and invalid or stale SDK samples show a dash. The browser FPS uses a bounded two-second sample window of decoded preview frames scheduled for display.
+
+Testing mode supplies its synthetic camera cadence through the same camera FPS field. The SDK-specific test uses a mocked SDK to verify the actual `ZedHandler.grab()` call path and direct propagation through the camera adapter. This verifies SDK method usage independently of physical hardware.
+
+Modified files for this correction are `software_predictor/ZedHandler.py`, `demo/vision.py`, `demo/simulation.py`, `demo/runtime.py`, `demo/static/index.html`, `demo/static/dashboard.js`, `demo/tests/test_tracking.py`, `demo/tests/test_app.py`, `demo/README.md`, and `demo/REPORT.md`. No files were added, deleted, or renamed.
+
+All 24 automated tests passed. Regression checks cover SDK FPS sampling, exact value propagation, zero and invalid samples, reset on camera stop, and the existing application behavior. Physical Jetson and ZED verification remains pending.
+
+The desktop and mobile Chromium walkthrough passed for the shared camera/depth readout, independent browser FPS, stalled preview display, stale telemetry, and recovery. The camera value in this walkthrough came from the synthetic camera.

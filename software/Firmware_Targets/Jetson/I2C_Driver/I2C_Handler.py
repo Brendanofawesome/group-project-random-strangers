@@ -1,425 +1,341 @@
+"""Single-owner I2C transport and scheduler. Importing this module needs no hardware."""
 from __future__ import annotations
-import threading
+
+from collections import deque
+from concurrent.futures import Future
 from dataclasses import dataclass, field
-from queue import Empty, Queue
-from time import time, monotonic
-from typing import Callable, ClassVar, Generic, TypeVar
+import errno
+from threading import Condition, Event, Lock, Thread
+from time import monotonic
+from typing import Callable, Generic, Protocol, TypeVar
+
 import logging
 
-from smbus2 import SMBus, i2c_msg
+log = logging.getLogger(__name__)
+T = TypeVar("T")
 
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
 
-ResultType = TypeVar("ResultType")
-class I2CResult(Generic[ResultType]):
-    """Describes the result from an I2C Transaction, functions as a future
+class Transport(Protocol):
+    def transfer(self, address: int, payload: bytes, read_count: int) -> bytes: ...
+    def close(self) -> None: ...
 
-    Args:
-        transaction: The I2CTransaction that was submitted to the driver
-        decoder: An optional function that takes the bytes returned by the
-            transaction and decodes it into a more useful type. Leave this
-            unset for transactions with no result.
-    """
-    def __init__(
-        self,
-        transaction: I2CTransaction,
-        decoder: Callable[[bytes], ResultType] | None = None,
-    ) -> None:
-        self._transaction = transaction
-        self._decoder = decoder
 
-    def done(self) -> bool:
-        return self._transaction.done.is_set()
+class SMBusTransport:
+    def __init__(self, bus_number: int):
+        from smbus2 import SMBus, i2c_msg
 
-    def wait(self, timeout: float | None = None) -> bool:
-        return self._transaction.done.wait(timeout)
+        self.bus = SMBus(bus_number)
+        self.message = i2c_msg
 
-    def result(self, timeout: float | None = None) -> ResultType | None:
-        if not self._transaction.done.wait(timeout):
-            raise TimeoutError("I2C transaction did not complete in time")
-
-        if self._transaction.error is not None:
-            raise self._transaction.error
-
-        if self._decoder is None:
-            return None
-        elif self._transaction.readData is None:
-            raise RuntimeError("I2C transaction completed without a response")
-        else:
-            return self._decoder(self._transaction.readData)
-
-@dataclass
-class I2CTransaction:
-    """Describes one queued I2C write, read, or combined transaction.
-
-    Set ``deviceAddress`` to the 7-bit I2C address.  Set ``registerAddress`` to
-    the register address to send before a write/read, or leave it at ``None`` when
-    the device does not use a register address. Put outgoing bytes in
-    ``writeData`` and set ``readCount`` to the number of bytes to read. For a
-    read, the driver appends the bytes received from the bus to that buffer at ''readData''.
-
-    A transaction is submitted by placing it on the driver's queue
-    and waiting on ``done``. The worker sets ``done`` after a successful bus
-    operation. The worker also uses ``inProgressLock`` while validating and
-    executing the transaction, so callers should not modify transaction fields
-    concurrently with processing. To reuse a transaction, clear the ''done'' event.
-    """
-
-    deviceAddress: int = 0
-    registerAddress: int | None = None
-
-    writeData: bytes = bytes(0)
-
-    readCount: int = 0
-    readData: bytes | None = field(default=None, init=False)
-
-    inProgressLock: threading.Lock = field(default_factory=threading.Lock, init=False)
-    error: Exception | None = field(default=None, init=False)
-    done: threading.Event = field(default_factory=threading.Event, init=False)
-    
-
-class Jetson_I2C_Handler:
-    """Owns one i2c bus and asynchronously fulfuls transactions added to the Queue
-
-    Only one active instance is allowed per I2C bus. The caller owns the
-    transaction queue and is responsible for starting ``runThread`` with
-    ``start()`` after construction.  Devices must be registered before their
-    addresses can be used by ordinary transactions.
-    """
-
-    # One driver instance per I2C bus
-    _error_check_period_s: ClassVar[float] = 0.25
-    _instances: ClassVar[dict[int, Jetson_I2C_Handler]] = {}
-    _instance_lock: ClassVar[threading.Lock] = threading.Lock()
-
-    def __init__(self, i2c_bus_id: int, transaction_queue: Queue[I2CTransaction | None] | None = None, doErrorChecking: bool = False) -> None:
-        """Initialize the singleton driver for ``i2c_bus_id``.
-
-        Args:
-            i2c_bus_id: Linux/smbus bus number.
-            transaction_queue: Queue consumed by :meth:`_runner_task`.  Put
-                ``I2CTransaction`` objects on it; ``None`` is reserved as the
-                worker shutdown sentinel.
-            doErrorChecking: When true, the worker periodically polls all
-                registered devices that advertise error support.  Those polls
-                share the bus with normal transactions
-
-        Raises:
-            OSError: If ``smbus2`` cannot open the requested bus.
-        """
-
-        # Prevent init from resetting an existing instance.
-        with self._instance_lock:
-            if getattr(self, "_initialized", False):
-                return
-
-            try:
-                if(transaction_queue is None):
-                    transaction_queue = Queue()
-
-                self._i2c_bus_id = i2c_bus_id
-                self._transaction_queue: Queue[I2CTransaction | None] = transaction_queue
-
-                self._devices: dict[int, tuple[str, bool]] = {}
-                self.errors: dict[str, list[str]] = {}
-                self.dataLock: threading.Lock = threading.Lock()
-
-                self._bus = SMBus(i2c_bus_id)
-
-                self.doErrorChecking: bool = doErrorChecking
-                self.lastErrorCheck: float = float("NaN")
-                self.runThread: threading.Thread = threading.Thread(target=self._runner_task, daemon=True)
-
-                logger.debug(f"Initialized an I2C Driver on BusID:{i2c_bus_id}")
-                self._initialized = True
-                self._stopping = False
-
-            except OSError:
-                #remove failed instances
-                self._instances.pop(i2c_bus_id, None)
-                raise
-    
-    def submitTransaction(self, transaction: I2CTransaction) -> None:
-        """Queue a fresh transaction; its I2CResult reports success or failure."""
-        with self.dataLock:
-            if not self._initialized or self._stopping:
-                raise RuntimeError("I2C driver is closed or stopping")
-            self._transaction_queue.put(transaction)
-    def startDriverThread(self) -> None:
-        with self.dataLock:
-            if self.runThread.is_alive():
-                return
-
-            if self._stopping or self.runThread.ident is not None:
-                raise RuntimeError(
-                    "Create a new driver after stopping it"
-                )
-
-            logger.debug(
-                f"Starting I2C Driver Runner Thread "
-                f"on BusID:{self._i2c_bus_id} "
-                f"error checking "
-                f"{'enabled' if self.doErrorChecking else 'disabled'}"
-            )
-
-            self.runThread.start()
-
-    def stopDriverThread(self) -> None:
-        # Never join while holding dataLock: the worker also needs it.
-        with self.dataLock:
-            if not self._stopping:
-                self._stopping = True
-                self._transaction_queue.put(None)
-        if self.runThread.is_alive():
-            self.runThread.join(timeout=2.0)
-            if self.runThread.is_alive():
-                raise TimeoutError("I2C worker did not stop; bus may be blocked")
+    def transfer(self, address: int, payload: bytes, read_count: int) -> bytes:
+        messages = [self.message.write(address, payload)] if payload else []
+        read = self.message.read(address, read_count) if read_count else None
+        if read is not None:
+            messages.append(read)
+        self.bus.i2c_rdwr(*messages)
+        return bytes(read) if read is not None else b""
 
     def close(self) -> None:
-        if not getattr(self, "_initialized", False):
-            return
-        self.stopDriverThread()
-        with self._instance_lock:
-            self._bus.close()
-            self._instances.pop(self._i2c_bus_id, None)
-            self._initialized = False
-
-    def register_device(self, device_name: str, i2cAddress: int, errors_supported: bool) -> bool:
-            """Register a device address for transaction validation.
-
-            Args:
-                device_name: Name used as the key in ``errors`` when error
-                    polling reports a device error.
-                i2cAddress: 7-bit address.  Only ``0x08`` through ``0x77``
-                    inclusive are accepted; reserved addresses are rejected.
-                errors_supported: If true, periodic error checking queries the
-                    device using the driver's standard error protocol.
-
-            Returns:
-                ``True`` when the address was newly registered; ``False`` when
-                it is outside the accepted range or is already registered.
-            """
-
-            if(i2cAddress > 7 and i2cAddress < 120 and i2cAddress not in self._devices): #do not allow reserved addresses or device conflicts
-    
-                with self.dataLock:
-                    self._devices[i2cAddress] = (device_name, errors_supported)
-    
-                return True
-    
-            return False
-
-    def update_errors(self) -> None:
-            """Poll registered error-reporting devices and return current errors.
-            
-            
-            This method is called automatically by the driver thread if error 
-            checking is enabled. This method performs blocking I2C reads/writes.
-            """
-    
-            all_new_errors: dict[str, list[str]] = dict()
-            with self.dataLock:
-                devices = list(self._devices.items()) #snapshot
+        self.bus.close()
 
 
-            for device_address, (device_name, errors_supported) in devices:
-                if(errors_supported == False):
-                    continue
+@dataclass(slots=True)
+class I2CTransaction:
+    deviceAddress: int
+    registerAddress: int | None = None
+    writeData: bytes = b""
+    readCount: int = 0
+    readData: bytes | None = field(default=None, init=False)
+    error: Exception | None = field(default=None, init=False)
+    done: Event = field(default_factory=Event, init=False)
+    _pending: bool = field(default=False, init=False, repr=False)
+    _lock: Lock = field(default_factory=Lock, init=False, repr=False)
 
-                #querry errors
-                error_metadata = self._bus.read_i2c_block_data(device_address, 0x1, 5)
-                error_integer = int.from_bytes(error_metadata[1:4], byteorder="big", signed=False)
-                device_errors: list[str] = list()
 
-                if(error_metadata[0] != 0): #error(s) detected
+class I2CResult(Generic[T]):
+    def __init__(self, transaction: I2CTransaction, decoder: Callable[[bytes], T] | None = None):
+        self.transaction = transaction
+        self.decoder = decoder
 
-                    #loop through each set error bit
-                    while(error_integer > 0):
-                        lowest_set_bit_pos = (error_integer & -error_integer).bit_length()
-                        error_integer &= error_integer - 1
+    def done(self) -> bool:
+        return self.transaction.done.is_set()
 
-                        #command the device to provide the error corresponding to the set bit
-                        self._bus.write_byte_data(device_address, 0x6, lowest_set_bit_pos)
+    def wait(self, timeout: float | None = None) -> bool:
+        return self.transaction.done.wait(timeout)
 
-                        #get the error string reads a number of bytes = to the first read value
-                        error_data = self._bus.read_block_data(device_address, 0x7)
-
-                        device_errors.append("".join(chr(byte) for byte in error_data))
-
-                #add device errors to the error dictionary
-                all_new_errors[device_name] = device_errors
-
-            with self.dataLock: #save new errors
-                self.lastErrorCheck = time()
-                self.errors = all_new_errors
-
-    def getAllErrors(self) -> tuple[float, dict[str, list[str]]]:
-        """Return a snapshot of the most recently reported I2C errors.
-
-        Returns:
-            A timestamp of when the last errors were read and a dictionary
-            whose keys are registered device names and whose values are 
-            error messages.
-        """
-
-        with self.dataLock:
-            return (self.lastErrorCheck, {device_name: errors.copy() for device_name, errors in self.errors.items()})
-
-    def getDeviceErrors(self, deviceName: str) -> tuple[float, list[str]]:
-        """Return a snapshot of the most recently reported I2C errors from a specific device.
-
-        Returns:
-            A timestamp of when the last errors were read and a list of error messages.
-        """
-        with self.dataLock:
-            device_errors = self.errors.get(deviceName)
-            if(device_errors is None):
-                logger.warning(f"")
-                device_errors = []
-            else:
-                device_errors = device_errors.copy()
-
-            return (self.lastErrorCheck, device_errors)
-        
-    def _runner_task(self) -> None:
-        next_error_check = monotonic()
-
-        while True:
-            if (
-                self.doErrorChecking
-                and monotonic() >= next_error_check
-            ):
-                try:
-                    self.update_errors()
-                except Exception:
-                    logger.exception("Could not poll I2C errors")
-
-                next_error_check = (
-                    monotonic()
-                    + self._error_check_period_s
-                )
-
-            timeout = (
-                max(
-                    0.0,
-                    next_error_check - monotonic()
-                )
-                if self.doErrorChecking
-                else None
-            )
-
-            try:
-                transaction = self._transaction_queue.get(
-                    timeout=timeout
-                )
-            except Empty:
-                continue
-
-            if transaction is None:
-                break
-
-            with transaction.inProgressLock:
-                try:
-                    error_reason = (
-                        self._validate_transaction(
-                            transaction
-                        )
-                    )
-
-                    if error_reason is not None:
-                        raise ValueError(
-                            error_reason
-                        )
-
-                    self._perform_transaction(
-                        transaction
-                    )
-
-                except Exception as error:
-                    transaction.error = error
-
-                finally:
-                    transaction.done.set()
-
-    def _validate_transaction(self, transaction: I2CTransaction) -> str | None:
-        address = transaction.deviceAddress
-        if not isinstance(address, int) or not 0x08 <= address <= 0x77:
-            return "Expected a nonreserved 7-bit I2C device address"
-        if address not in self._devices:
-            return "I2C transaction to an unregistered device"
-        register = transaction.registerAddress
-        if register is not None and (not isinstance(register, int) or not 0 <= register <= 0xFF):
-            return "Expected a one-byte register address"
-        if not isinstance(transaction.writeData, bytes):
-            return "writeData must be bytes"
-        if not isinstance(transaction.readCount, int) or transaction.readCount < 0:
-            return "readCount must be a nonnegative integer"
-        if transaction.done.is_set():
-            return "Submit a new transaction instead of reusing a completed one"
+    def result(self, timeout: float | None = None) -> T | None:
+        if not self.wait(timeout):
+            raise TimeoutError("I2C request is still outstanding")
+        if self.transaction.error is not None:
+            raise self.transaction.error
+        if self.decoder is not None:
+            return self.decoder(self.transaction.readData or b"")
         return None
 
-    def _perform_transaction(
-        self,
-        transaction: I2CTransaction
-    ) -> None:
 
-        with self.dataLock:
-            messages = []
+Transfer = Callable[[I2CTransaction], bytes]
+Operation = Callable[[Transfer], T]
 
-            payload = transaction.writeData
 
-            if transaction.registerAddress is not None:
-                payload = (
-                    bytes([
-                        transaction.registerAddress
-                    ])
-                    + payload
-                )
+@dataclass(slots=True)
+class Poll:
+    key: tuple[str, str]
+    callback: Operation[None]
+    interval: float
+    next_due: float = 0.0
+    last_started: float | None = None
+    in_progress: bool = False
+    failures: int = 0
+    error: str | None = None
+    last_warning: float = float("-inf")
+    reported_error: bool = False
 
-            if payload:
-                messages.append(
-                    i2c_msg.write(
-                        transaction.deviceAddress,
-                        payload
-                    )
-                )
 
-            read_message = None
+@dataclass(slots=True)
+class Command(Generic[T]):
+    callback: Operation[T]
+    future: Future[T]
+    replace_key: tuple[str, str] | None
 
-            if transaction.readCount > 0:
-                read_message = i2c_msg.read(
-                    transaction.deviceAddress,
-                    transaction.readCount
-                )
 
-                messages.append(
-                    read_message
-                )
+class Jetson_I2C_Handler:
+    """Own a bus on one thread. Polls and command callbacks receive its transfer method."""
 
-            if not messages:
-                raise ValueError(
-                    "Empty I2C transaction"
-                )
+    def __init__(self, i2c_bus_id: int = 1, *,
+                 transport_factory: Callable[[], Transport] | None = None,
+                 bus_gap: float = 0.004, command_limit: int = 12,
+                 command_burst: int = 3, max_backoff: float = 2.0):
+        if bus_gap < 0 or command_limit < 1 or command_burst < 1 or max_backoff <= 0:
+            raise ValueError("Invalid I2C scheduler settings")
+        self._factory = transport_factory or (lambda: SMBusTransport(i2c_bus_id))
+        self._transport: Transport | None = None
+        self._bus_gap = bus_gap
+        self._command_limit = command_limit
+        self._command_burst = command_burst
+        self._max_backoff = max_backoff
+        self._devices: dict[int, tuple[str, float]] = {}
+        self._polls: dict[tuple[str, str], Poll] = {}
+        self._commands: deque[Command] = deque()
+        self._condition = Condition()
+        self._stop = Event()
+        self._thread = Thread(target=self._run, name="i2c", daemon=True)
+        self._last_bus_finish = 0.0
+        self._last_device_finish: dict[int, float] = {}
+        self._active_since: float | None = None
+        self._open_after = 0.0
+        self._open_error: str | None = None
 
-            self._bus.i2c_rdwr(
-                *messages
-            )
+    def register_device(self, device_name: str, i2cAddress: int,
+                        errors_supported: bool = False, *, min_gap: float = 0.0) -> bool:
+        """Register an address. Device-specific error polls use register_poll."""
+        if errors_supported:
+            raise ValueError("Register the device's error poll with register_poll")
+        with self._condition:
+            if not 0x08 <= i2cAddress <= 0x77 or i2cAddress in self._devices or min_gap < 0:
+                return False
+            self._devices[i2cAddress] = (device_name, min_gap)
+            return True
 
-            if read_message is not None:
-                transaction.readData = bytes(
-                    read_message
-                )
-    #ensures that there is only one active driver per bus
-    def __new__(cls, i2c_bus_id: int, *args, **kwargs) -> Jetson_I2C_Handler:
-        """Return the existing driver for ``i2c_bus_id`` or allocate one.
-        """
+    def register_poll(self, device: str, operation: str, interval: float,
+                      callback: Operation[None]) -> None:
+        if interval <= 0:
+            raise ValueError("Polling interval must be positive")
+        key = (device, operation)
+        with self._condition:
+            if key in self._polls:
+                raise ValueError(f"Duplicate poll: {key}")
+            self._polls[key] = Poll(key, callback, interval)
+            self._condition.notify()
 
-        with cls._instance_lock:
-            instance = cls._instances.get(i2c_bus_id)
+    def submit(self, callback: Operation[T], *,
+               replace_key: tuple[str, str] | None = None) -> Future[T]:
+        """Enqueue a command. Use replace_key only for replaceable absolute intents."""
+        future: Future[T] = Future()
+        command = Command(callback, future, replace_key)
+        removed: Command | None = None
+        with self._condition:
+            if self._stop.is_set():
+                raise RuntimeError("I2C worker is stopping")
+            if replace_key is not None:
+                for index, queued in enumerate(self._commands):
+                    if queued.replace_key == replace_key:
+                        removed = queued
+                        self._commands[index] = command
+                        break
+            if removed is None:
+                if len(self._commands) >= self._command_limit:
+                    raise RuntimeError("I2C command queue is full")
+                self._commands.append(command)
+            self._condition.notify()
+        if removed is not None:
+            removed.future.cancel()
+        return future
 
-            if instance is None:
-                instance = super().__new__(cls)
-                cls._instances[i2c_bus_id] = instance
+    def cancel_pending(self, keys: set[tuple[str, str]]) -> None:
+        if not keys:
+            return
+        with self._condition:
+            removed = [item for item in self._commands if item.replace_key in keys]
+            self._commands = deque(item for item in self._commands if item.replace_key not in keys)
+        for item in removed:
+            item.future.cancel()
 
-            return instance
+    def submitTransaction(self, transaction: I2CTransaction) -> None:
+        """Compatibility entry point for a one-off raw transaction."""
+        def complete(future: Future[bytes]) -> None:
+            try:
+                transaction.readData = future.result()
+            except Exception as error:
+                transaction.error = error
+            finally:
+                transaction.done.set()
+
+        with transaction._lock:
+            if transaction._pending or transaction.done.is_set():
+                raise ValueError("Submit a fresh I2CTransaction")
+            future = self.submit(lambda transfer: transfer(transaction))
+            transaction._pending = True
+        future.add_done_callback(complete)
+
+    def startDriverThread(self) -> None:
+        self._thread.start()
+
+    def stopDriverThread(self, timeout: float = 2.0) -> None:
+        self._stop.set()
+        with self._condition:
+            pending = list(self._commands)
+            self._commands.clear()
+            self._condition.notify_all()
+        for item in pending:
+            item.future.cancel()
+        if self._thread.ident is not None:
+            self._thread.join(timeout)
+            if self._thread.is_alive():
+                raise TimeoutError("I2C worker still owns a blocked transfer")
+
+    close = stopDriverThread
+
+    def health(self, blocked_after: float) -> str | None:
+        with self._condition:
+            if self._active_since is not None and monotonic() - self._active_since > blocked_after:
+                return "I2C transfer stalled"
+            return self._open_error
+
+    def _run(self) -> None:
+        consecutive_commands = 0
+        try:
+            while not self._stop.is_set():
+                with self._condition:
+                    if self._stop.is_set():
+                        break
+                    now = monotonic()
+                    earliest = min(self._polls.values(), key=lambda item: item.next_due, default=None)
+                    due = earliest is not None and earliest.next_due <= now
+                    if self._commands and (not due or consecutive_commands < self._command_burst):
+                        job = self._commands.popleft()
+                        poll = None
+                    elif due:
+                        job = None
+                        poll = earliest
+                        poll.in_progress = True
+                        poll.last_started = now
+                    else:
+                        delay = max(0.0, earliest.next_due - now) if earliest is not None else None
+                        self._condition.wait(delay)
+                        continue
+                if job is not None:
+                    if job.future.set_running_or_notify_cancel():
+                        try:
+                            job.future.set_result(job.callback(self._transfer))
+                        except Exception as error:
+                            job.future.set_exception(error)
+                    consecutive_commands += 1
+                elif poll is not None:
+                    self._poll(poll)
+                    consecutive_commands = 0
+        finally:
+            if self._transport is not None:
+                self._transport.close()
+
+    def _poll(self, poll: Poll) -> None:
+        try:
+            poll.callback(self._transfer)
+        except Exception as error:
+            message = str(error)
+            now = monotonic()
+            if not poll.reported_error and now - poll.last_warning >= 3:
+                log.warning("I2C %s/%s: %s", *poll.key, message)
+                poll.last_warning = now
+                poll.reported_error = True
+            poll.error = message
+            poll.failures += 1
+        else:
+            if poll.reported_error:
+                log.info("I2C %s/%s recovered", *poll.key)
+                poll.reported_error = False
+            poll.failures = 0
+            poll.error = None
+        finally:
+            delay = min(self._max_backoff, poll.interval * 2 ** min(poll.failures, 10))
+            poll.next_due = monotonic() + max(poll.interval, delay)
+            poll.in_progress = False
+
+    def _transfer(self, transaction: I2CTransaction) -> bytes:
+        address = transaction.deviceAddress
+        register = transaction.registerAddress
+        if type(address) is not int or address not in self._devices:
+            raise ValueError("Unregistered I2C address")
+        if register is not None and (type(register) is not int or not 0 <= register <= 255):
+            raise ValueError("I2C register must be one byte")
+        if type(transaction.readCount) is not int or not 0 <= transaction.readCount <= 8192:
+            raise ValueError("Invalid I2C read length")
+        if not isinstance(transaction.writeData, bytes):
+            raise ValueError("I2C payload must be bytes")
+        payload = transaction.writeData
+        if register is not None:
+            payload = bytes([register]) + payload
+        if not payload and not transaction.readCount:
+            raise ValueError("Empty I2C transfer")
+
+        now = monotonic()
+        earliest = max(self._last_bus_finish + self._bus_gap,
+                       self._last_device_finish.get(address, 0.0) + self._devices[address][1])
+        if self._stop.wait(max(0.0, earliest - now)):
+            raise RuntimeError("I2C worker is stopping")
+        with self._condition:
+            self._active_since = monotonic()
+        try:
+            if self._transport is None:
+                self._open_transport()
+            try:
+                response = self._transport.transfer(address, payload, transaction.readCount)
+            except OSError as error:
+                if error.errno in (errno.EBADF, errno.ENODEV, errno.ESHUTDOWN):
+                    self._transport.close()
+                    self._transport = None
+                    self._open_after = monotonic() + self._max_backoff
+                    with self._condition:
+                        self._open_error = "I2C adapter disappeared. Waiting to reopen."
+                raise
+            if len(response) != transaction.readCount:
+                raise OSError(f"Expected {transaction.readCount} I2C bytes, received {len(response)}")
+            return response
+        finally:
+            finished = monotonic()
+            self._last_bus_finish = finished
+            self._last_device_finish[address] = finished
+            with self._condition:
+                self._active_since = None
+
+    def _open_transport(self) -> None:
+        if monotonic() < self._open_after:
+            raise OSError(self._open_error or "I2C bus unavailable")
+        try:
+            self._transport = self._factory()
+        except (OSError, ImportError) as error:
+            self._open_after = monotonic() + self._max_backoff
+            with self._condition:
+                self._open_error = f"I2C bus unavailable: {error}"
+            raise OSError(self._open_error) from error
+        with self._condition:
+            self._open_error = None

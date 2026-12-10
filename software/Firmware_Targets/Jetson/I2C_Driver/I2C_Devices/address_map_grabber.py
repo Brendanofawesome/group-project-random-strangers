@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import argparse
 import re
-import sys
 from pathlib import Path
 from collections.abc import Mapping
+
+from frozendict import frozendict
 
 
 def address_map_grabber(register_map_path: str | Path) -> Mapping[str, int]:
@@ -15,9 +16,7 @@ def address_map_grabber(register_map_path: str | Path) -> Mapping[str, int]:
             containing the ``I2C_ADDRESS_MAP`` enum.
 
     Returns:
-        A mapping from enum member names to integer register addresses. The
-        mapping is a regular ``dict`` before Python 3.15 and a ``frozendict``
-        on Python 3.15 and newer.
+        A frozendict from enum member names to integer register addresses.
 
     Raises:
         FileNotFoundError: If ``register_map_path`` does not exist.
@@ -28,19 +27,9 @@ def address_map_grabber(register_map_path: str | Path) -> Mapping[str, int]:
     enum_body = _extract_enum_body(source)
     register_map = _parse_enum_members(enum_body)
 
-    if sys.version_info >= (3, 15):
-        from frozendict import frozendict
-
-        return frozendict(register_map)
-
-    try:
-        from frozendict import frozendict
-    except ImportError as error:
-        raise RuntimeError(
-            "Python versions before 3.15 require the 'frozendict' package."
-        ) from error
-
     return frozendict(register_map)
+
+
 def _resolve_register_map_path(register_map_path: str | Path) -> Path:
     """Resolve relative paths from this module's directory."""
 

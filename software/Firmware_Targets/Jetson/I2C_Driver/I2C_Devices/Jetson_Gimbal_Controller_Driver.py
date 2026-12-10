@@ -1,151 +1,38 @@
-#file to get coords and turn them into angles, and send them to I2C controller/Gimbal
+"""Wire protocol shared by the separate pitch and yaw I2C controllers."""
+from collections.abc import Mapping
+from dataclasses import dataclass
+import math
 from struct import pack, unpack
-from ..I2C_Handler import I2CTransaction, Jetson_I2C_Handler, I2CResult
-from .address_map_grabber import address_map_grabber
+
+from ..I2C_Handler import I2CTransaction, Transfer
 
 
-class GimbalControllerDriver:
-    def __init__(self, I2C_Handler: Jetson_I2C_Handler, YAW_ADDRESS: int, PITCH_ADDRESS: int, register_map: dict[str, int] | None = None):
-        self._I2C_Handler = I2C_Handler
-        self._register_map = register_map if register_map is not None else address_map_grabber("../../../Gimbal_Controller/config.h")
-        I2C_Handler.register_device("Yaw Controller", YAW_ADDRESS, False)
-        I2C_Handler.register_device("Pitch Controller", PITCH_ADDRESS, False)
-        
-        self._Yaw_I2C_Address = YAW_ADDRESS
-        self._Pitch_I2C_Address = PITCH_ADDRESS
-        
-    def YAW_Ready(self) -> I2CResult[bool]:
-        """Checks if the YAW controller is ready
-        
-        Returns:
-            I2CResult[bool]: True if the YAW controller is ready
-        """
-        
-        def decode_ready_bit(data: bytes) -> bool:
-            """Decodes the ready bit"""
-            return data[0] == 1
-        
-        transaction = I2CTransaction(
-            deviceAddress=self._Yaw_I2C_Address,
-            registerAddress=self._register_map["READY"],
-            readCount=1
-        )
-        
-        self._I2C_Handler.submitTransaction(transaction)
-        return I2CResult(transaction, decode_ready_bit)
-    
-    def PITCH_Ready(self) -> I2CResult[bool]:
-        """Checks if the PITCH controller is ready
-        
-        Returns:
-            I2CResult[bool]: True if the PITCH controller is ready
-        """
-        
-        def decode_ready_bit(data: bytes) -> bool:
-            """Decodes the ready bit"""
-            return data[0] == 1
-        
-        transaction = I2CTransaction(
-            deviceAddress=self._Pitch_I2C_Address,
-            registerAddress=self._register_map["READY"],
-            readCount=1
-        )
-        
-        self._I2C_Handler.submitTransaction(transaction)
-        return I2CResult(transaction, decode_ready_bit)
-    
-    def set_target_angles(self, yaw: float, pitch: float) -> tuple[I2CResult[None], I2CResult[None]]:
-        """Sets the target angles of the pitch and yaw axis
-        
-        Returns: a tuple containting (yaw result, pitch result)
-        """
-        
-        pitch_result = self.set_target_pitch(pitch)
-        yaw_result = self.set_target_yaw(yaw)
-        return yaw_result, #pitch_result
+@dataclass(frozen=True, slots=True)
+class GimbalAxis:
+    name: str
+    address: int
+    registers: Mapping[str, int]
 
-    def set_target_yaw(self, yaw: float) -> I2CResult[None]:
-        return self._set_target(self._Yaw_I2C_Address, yaw)
+    def read_ready(self, transfer: Transfer) -> bool:
+        value = transfer(I2CTransaction(self.address, self.registers["READY"], readCount=1))[0]
+        if value not in (0, 1):
+            raise ValueError("Invalid READY response")
+        return value == 1
 
-    def set_target_pitch(self, pitch: float) -> I2CResult[None]:
-        return self._set_target(self._Pitch_I2C_Address, pitch)
+    def read_current(self, transfer: Transfer) -> float:
+        return self._read_angle(transfer, "CURRENT_ANGLE")
 
-    def _set_target(self, address: int, angle: float) -> I2CResult[None]:
-        transaction = I2CTransaction(
-            deviceAddress=address,
-            registerAddress=self._register_map["TARGET_ANGLE"],
-            writeData=pack("<f", angle),
-            readCount=0,
-        )
-        self._I2C_Handler.submitTransaction(transaction)
-        return I2CResult(transaction)
+    def read_target(self, transfer: Transfer) -> float:
+        return self._read_angle(transfer, "TARGET_ANGLE")
 
-    def read_target_pitch(self) -> I2CResult[float]:
-        """Reads the target angle of pitch
-        
-        Returns:
-            I2CResult[float]: The target pitch
-        """
+    def write_target(self, transfer: Transfer, radians: float) -> None:
+        if not math.isfinite(radians):
+            raise ValueError("Angle must be finite")
+        transfer(I2CTransaction(self.address, self.registers["TARGET_ANGLE"], pack("<f", radians)))
 
-
-        def decode_data(data: bytes) -> float:
-            """Decodes the data from controller's response"""
-            return unpack("<f", data)[0]
-
-        pitch_transaction = I2CTransaction(
-            deviceAddress=self._Pitch_I2C_Address,
-            registerAddress=self._register_map["TARGET_ANGLE"],
-            readCount=4
-        )
-
-        self._I2C_Handler.submitTransaction(pitch_transaction)
-        return I2CResult(pitch_transaction, decode_data)
-
-    def read_target_yaw(self) -> I2CResult[float]:
-            """Reads the target angle of yaw
-            
-            Returns:
-                I2CResult[float]: The target yaw
-            """
-    
-    
-            def decode_data(data: bytes) -> float:
-                """Decodes the data from controller's response"""
-                return unpack("<f", data)[0]
-    
-            pitch_transaction = I2CTransaction(
-                deviceAddress=self._Yaw_I2C_Address,
-                registerAddress=self._register_map["TARGET_ANGLE"],
-                readCount=4
-            )
-    
-            self._I2C_Handler.submitTransaction(pitch_transaction)
-            return I2CResult(pitch_transaction, decode_data)
-
-    
-    def readCurrentPitch(self) -> I2CResult[float]: #these were previously lost in a commit somehow but it reads current angle and pitch and returns it to screencapGrabber.py. 
-        def decode_data(data: bytes) -> float: 
-            return unpack("<f", data)[0]
-
-        transaction = I2CTransaction(
-            deviceAddress=self._Pitch_I2C_Address,
-            registerAddress=self._register_map["CURRENT_ANGLE"],
-            readCount=4
-        )
-
-        self._I2C_Handler.submitTransaction(transaction)
-        return I2CResult(transaction, decode_data)
-
-
-    def readCurrentYaw(self) -> I2CResult[float]:
-        def decode_data(data: bytes) -> float:
-            return unpack("<f", data)[0]
-
-        transaction = I2CTransaction(
-            deviceAddress=self._Yaw_I2C_Address,
-            registerAddress=self._register_map["CURRENT_ANGLE"],
-            readCount=4
-        )
-
-        self._I2C_Handler.submitTransaction(transaction)
-        return I2CResult(transaction, decode_data)
+    def _read_angle(self, transfer: Transfer, key: str) -> float:
+        response = transfer(I2CTransaction(self.address, self.registers[key], readCount=4))
+        angle = unpack("<f", response)[0]
+        if not math.isfinite(angle):
+            raise ValueError("Controller returned a non-finite angle")
+        return angle

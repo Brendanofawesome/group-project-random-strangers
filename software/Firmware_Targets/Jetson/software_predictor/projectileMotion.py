@@ -13,12 +13,9 @@ import math
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 import numpy as np
-import pyzed.sl as sl
 
-from ZedHandler import ZedCameraIntrinsics, ZedCameraPose, ZedObject2D, ZedObject3D
 
 
 # =============================================================================
@@ -37,7 +34,7 @@ class TrajectoryFit:
     #number of measurements used to create this fit
     measurement_count: int
 
-    #Trajectory is solved assuming the first point is at t=0, so this time is the absolute start time
+    #The fit uses the last observation as its time reference.
     absolute_start_time: float
 
     #position and velocity estimated at start time
@@ -127,6 +124,10 @@ def fit_trajectory(timestamps: Sequence[float] | np.ndarray, positions_xyz: Sequ
 # LIVE TRAJECTORY TRACKING (just a demo to see if the stuff works, don't use in final code)
 # =========================================================================================
 
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from .ZedHandler import ZedCameraIntrinsics, ZedCameraPose, ZedObject2D, ZedObject3D
+
 #maximum stored position samples for one ball
 MAX_MEASUREMENTS = 30
 
@@ -156,7 +157,6 @@ MAX_PLAUSIBLE_BALL_SPEED_MPS = 50.0
 
 #number of samples to check for each ball to see if a trajectory estimate is valid
 FIT_WINDOWS = (30, 24, 20, 16, 12, 8)
-
 
 
 #remove trajectory state when a ZED id has not appeared for this long
@@ -275,7 +275,8 @@ class BallTracker:
             track.last_seen_timestamp = timestamp_seconds
 
             #SEARCHING/TERMINATE positions are sdk predictions or dying tracks rather than new detector measurements
-            if obj.tracking_state in (sl.OBJECT_TRACKING_STATE.SEARCHING, sl.OBJECT_TRACKING_STATE.TERMINATE):
+            if getattr(obj.tracking_state, "name", str(obj.tracking_state)) in ("SEARCHING", "TERMINATE"):
+                track.fit = None
                 track.fit_status = f"zed state {obj.tracking_state}"
                 continue
 
@@ -326,7 +327,7 @@ class BallTracker:
 
             #store this valid point and immediately refresh the trajectory fit
             track.measurements.append(BallMeasurement(timestamp=timestamp_seconds, position=position))
-            track.fit, track.fit_status = _fit_recent_measurements(track.measurements)
+            track.fit, track.fit_status = fit_recent_trajectory(track.measurements)
 
         #the global world frame is considered usable only after the warmup has fully elapsed
         if warmup_remaining <= 0.0:
@@ -438,7 +439,7 @@ def _projectile_motion_check(times: np.ndarray, positions: np.ndarray, fit: Traj
     return True, f"projectile y {ballistic_y_error:.3f}/{linear_y_error:.3f}m xyz {x_error:.2f}/{y_error:.2f}/{z_error:.2f}"
 
 
-def _fit_recent_measurements(measurements: Sequence[BallMeasurement]) -> tuple[TrajectoryFit | None, str]:
+def fit_recent_trajectory(measurements: Sequence[BallMeasurement]) -> tuple[TrajectoryFit | None, str]:
     """Fit the longest recent sample window that passes the projectile-motion checks."""
 
     #convert once so recent windows can use normal slicing
@@ -727,7 +728,10 @@ def parse_args():
 def main() -> None:
     """Run the 100 Hz object path and optionally overlay trajectories on the real camera image."""
 
-    from ZedHandler import ZedHandler
+    if __package__:
+        from .ZedHandler import ZedHandler
+    else:
+        from ZedHandler import ZedHandler
 
     args = parse_args()
 

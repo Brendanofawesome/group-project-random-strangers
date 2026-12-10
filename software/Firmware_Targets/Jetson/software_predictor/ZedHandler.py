@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pyzed.sl as sl
 
+PERSON_CLASS_ID = 0
 BALL_CLASS_ID = 1
 DEFAULT_CONFIDENCE_PERCENT = 25.0
 TIMING_WINDOW_FRAMES = 120
@@ -34,14 +35,14 @@ class ZedObject3D:
     #original class id from the detector
     raw_label: int
 
-    #object center in the gravity-aligned frame, in meters
+    #object center in the configured reference frame, in meters.
     position: tuple[float, float, float]
 
     #detector confidence (0-1)
     confidence: float
 
     #tracking state reported by the zed sdk
-    tracking_state: object
+    tracking_state: sl.OBJECT_TRACKING_STATE
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +85,7 @@ class ZedCameraPose:
 
     #camera-to-world orientation quaternion stored as x, y, z, w
     orientation: tuple[float, float, float, float]
+    timestamp_ns: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,17 +115,17 @@ def _check_success(status: sl.ERROR_CODE, operation: str) -> None:
         raise RuntimeError(f"{operation} failed: {status}")
 
 
-def _make_runtime_filter(confidence_percent: float) -> sl.CustomObjectDetectionRuntimeParameters:
+def _make_runtime_filter(confidence_percent: float, include_people: bool = False) -> sl.CustomObjectDetectionRuntimeParameters:
     """Configure object recognition thresholds"""
 
     runtime = sl.CustomObjectDetectionRuntimeParameters()
     runtime.object_detection_properties.detection_confidence_threshold = confidence_percent
 
-    #disable person detections by setting their required confidence to 100 percent
+    #filter people from the detections if requested
     person = sl.CustomObjectDetectionProperties()
-    person.detection_confidence_threshold = 100.0
+    person.detection_confidence_threshold = confidence_percent if include_people else 100.0
     if hasattr(person, "enabled"):
-        person.enabled = False
+        person.enabled = include_people
 
     #allow ball detections at the requested confidence threshold
     ball = sl.CustomObjectDetectionProperties()
@@ -147,7 +149,7 @@ def _make_runtime_filter(confidence_percent: float) -> sl.CustomObjectDetectionR
     if hasattr(ball, "min_confirmation_time_s"):
         ball.min_confirmation_time_s = 0.0
 
-    runtime.object_class_detection_properties = {0: person, BALL_CLASS_ID: ball}
+    runtime.object_class_detection_properties = {PERSON_CLASS_ID: person, BALL_CLASS_ID: ball}
     return runtime
 
 
@@ -158,7 +160,7 @@ class ZedHandler:
         call grab_and_get_objects() to return detection positions
     """
 
-    def __init__(self, onnx_path: str | Path, confidence_percent: float = DEFAULT_CONFIDENCE_PERCENT, dynamic_input_size: int | None = None, svo_path: str | None = None, static_camera: bool = False, measure_framerate: bool = False, allow_reduced_precision_inference: bool = True, depth_stabilization: int = DEFAULT_DEPTH_STABILIZATION, tracking_compute: str = DEFAULT_TRACKING_COMPUTE, depth_mode: str = DEFAULT_DEPTH_MODE) -> None:
+    def __init__(self, onnx_path: str | Path, confidence_percent: float = DEFAULT_CONFIDENCE_PERCENT, dynamic_input_size: int | None = None, svo_path: str | None = None, static_camera: bool = False, measure_framerate: bool = False, allow_reduced_precision_inference: bool = True, depth_stabilization: int = DEFAULT_DEPTH_STABILIZATION, tracking_compute: str = DEFAULT_TRACKING_COMPUTE, depth_mode: str = DEFAULT_DEPTH_MODE, *, include_people: bool = False, camera_coordinates: bool = False, camera_fps: int = 100) -> None:
         #validate arguments before opening the camera
         model_path = Path(onnx_path)
         if not model_path.is_file():
@@ -181,11 +183,12 @@ class ZedHandler:
 
         #container for ZED object detections
         self._objects = sl.Objects()
+        self._labels = (BALL_CLASS_ID, PERSON_CLASS_ID) if include_people else (BALL_CLASS_ID,)
 
         #camera runtime parameters
         self._runtime = sl.RuntimeParameters()
-        self._runtime.measure3D_reference_frame = sl.REFERENCE_FRAME.WORLD #tell ZED sdk to use gravity aligned coordinates
-        self._object_runtime = _make_runtime_filter(confidence_percent) #put the filter on model outputs
+        self._runtime.measure3D_reference_frame = sl.REFERENCE_FRAME.CAMERA if camera_coordinates else sl.REFERENCE_FRAME.WORLD
+        self._object_runtime = _make_runtime_filter(confidence_percent, include_people)
 
         #state variables
         self._frame_ready = False
@@ -206,8 +209,8 @@ class ZedHandler:
         #configure the camera for the 100 hz pipeline
         init = sl.InitParameters(input_t=input_type)
         init.camera_resolution = sl.RESOLUTION.VGA
-        init.camera_fps = 100
-        init.depth_mode = sl.DEPTH_MODE.NEURAL_LIGHT if depth_mode == "neural-light" else sl.DEPTH_MODE.NEURAL if depth_mode == "neural" else sl.DEPTH_MODE.PERFORMANCE
+        init.camera_fps = camera_fps
+        init.depth_mode = sl.DEPTH_MODE.NEURAL_LIGHT if depth_mode == "neural-light" else sl.DEPTH_MODE.PERFORMANCE
         init.coordinate_units = sl.UNIT.METER
         init.coordinate_system = sl.COORDINATE_SYSTEM.RIGHT_HANDED_Y_UP
         init.depth_maximum_distance = 20
@@ -217,9 +220,8 @@ class ZedHandler:
         if hasattr(init, "allow_depth_cuda_graph"):
             init.allow_depth_cuda_graph = True
 
-        _check_success(self._zed.open(init), "Opening ZED camera")
-
         try:
+            _check_success(self._zed.open(init), "Opening ZED camera")
             #make ZED use IMU to find gravity
             positional_tracking = sl.PositionalTrackingParameters()
             positional_tracking.enable_imu_fusion = True
@@ -282,6 +284,7 @@ class ZedHandler:
         #tell ZED to process the latest frame
         status = self._zed.grab(self._runtime)
 
+        self.last_grab_status = status
         self._frame_ready = status == sl.ERROR_CODE.SUCCESS
         self._objects_ready = False
 
@@ -292,14 +295,14 @@ class ZedHandler:
             #get FPS if requested
             if self._measure_framerate:
                 current_fps = float(self._zed.get_current_fps())
+                self._current_fps = current_fps if math.isfinite(current_fps) and current_fps >= 0 else None
                 if math.isfinite(current_fps) and current_fps > 0.0:
-                    self._current_fps = current_fps
                     self._timing_samples_fps.append(current_fps)
 
         return self._frame_ready
 
     def get_objects(self) -> tuple[list[ZedObject3D], int]:
-        """Return tracked balls from the latest grabbed frame"""
+        """Return requested tracked classes from the latest object result."""
 
         if self._zed is None:
             raise RuntimeError("ZED camera is closed")
@@ -313,18 +316,16 @@ class ZedHandler:
         results: list[ZedObject3D] = []
 
         for obj in self._objects.object_list:
-            #make sure that no people detections found their way in
             raw_label = int(obj.raw_label)
-            if raw_label != BALL_CLASS_ID:
+            if raw_label not in self._labels:
                 continue
 
             object_id = int(obj.id)
 
             #copy the three position values needed by the trajectory code
-            position = obj.position
-            x = float(position[0])
-            y = float(position[1])
-            z = float(position[2])
+            x = float(obj.position[0])
+            y = float(obj.position[1])
+            z = float(obj.position[2])
 
             results.append(ZedObject3D(object_id=object_id, raw_label=raw_label, position=(x, y, z), confidence=float(obj.confidence) * 0.01, tracking_state=obj.tracking_state))
 
@@ -343,16 +344,27 @@ class ZedHandler:
             return None
         return self.get_objects()
 
-    def get_frame(self) -> tuple[object, list[ZedObject2D]]:
-        """Return the current left image and current ball boxes for debugging/visualization."""
+    @property
+    def image_timestamp_ns(self) -> int | None:
+        return self._frame_timestamp_ns
+
+    @property
+    def object_timestamp_ns(self) -> int | None:
+        timestamp = getattr(self._objects, "timestamp", None)
+        return int(timestamp.get_nanoseconds()) if timestamp is not None else None
+
+    @property
+    def objects_are_new(self) -> bool:
+        return bool(getattr(self._objects, "is_new", True))
+
+    def get_image(self) -> object:
+        """Return a view of the SDK's rectified left-image pixels."""
 
         if self._zed is None:
             raise RuntimeError("ZED camera is closed")
         if not self._frame_ready:
             raise RuntimeError("Call grab() successfully before get_frame()")
-        if not self._objects_ready:
-            raise RuntimeError("Call get_objects() for the current frame before get_frame()")
-
+        
         #allocate the image buffer (if needed)
         if self._image_buffer is None:
             self._image_buffer = sl.Mat()
@@ -360,20 +372,28 @@ class ZedHandler:
         #retrieve pixels
         _check_success(self._zed.retrieve_image(self._image_buffer, sl.VIEW.LEFT), "Retrieving left camera image")
 
+        return self._image_buffer.get_data()
+
+    def get_boxes(self) -> list[ZedObject2D]:
+        """Read boxes without retrieving the image pixels."""
+        if not self._objects_ready:
+            raise RuntimeError("Call get_objects() before get_boxes()")
         boxes: list[ZedObject2D] = []
 
         #list the objects inside the frame
         for obj in self._objects.object_list:
             raw_label = int(obj.raw_label)
-            if raw_label != BALL_CLASS_ID:
+            if raw_label not in self._labels:
                 continue
 
             object_id = int(obj.id)
             bounding_box_2d = tuple((float(point[0]), float(point[1])) for point in obj.bounding_box_2d)
             boxes.append(ZedObject2D(object_id=object_id, raw_label=raw_label, bounding_box_2d=bounding_box_2d))
 
-        #get_data returns the sdk-backed BGRA numpy view without a full-frame color conversion
-        return self._image_buffer.get_data(), boxes
+        return boxes
+
+    def get_frame(self) -> tuple[object, list[ZedObject2D]]:
+        return self.get_image(), self.get_boxes()
 
     def get_camera_intrinsics(self) -> ZedCameraIntrinsics:
         """Return cached rectified left-camera calibration used for 3D-to-2D projection."""
@@ -402,14 +422,14 @@ class ZedHandler:
         if self._camera_pose is None:
             self._camera_pose = sl.Pose()
 
-        #get the transform from the  current left-camera frame into the gravity-aligned world frame
+        #get the transform from the current left-camera frame into the gravity-aligned world frame
         tracking_state = self._zed.get_position(self._camera_pose, sl.REFERENCE_FRAME.WORLD)
         if tracking_state != sl.POSITIONAL_TRACKING_STATE.OK:
             return None
 
         translation = self._camera_pose.get_translation().get()
         orientation = self._camera_pose.get_orientation().get()
-        return ZedCameraPose(position=(float(translation[0]), float(translation[1]), float(translation[2])), orientation=(float(orientation[0]), float(orientation[1]), float(orientation[2]), float(orientation[3])))
+        return ZedCameraPose(position=(float(translation[0]), float(translation[1]), float(translation[2])), orientation=(float(orientation[0]), float(orientation[1]), float(orientation[2]), float(orientation[3])), timestamp_ns=int(self._camera_pose.timestamp.get_nanoseconds()) if hasattr(self._camera_pose, "timestamp") else None)
 
     @property
     def application_fps(self) -> float | None:

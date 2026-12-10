@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Ball Tracking &amp; Gimbal Control</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body>
+  <main>
+    <div id="login" class="login-shell">
+      <section class="login-panel">
+        <div class="brand-mark" aria-hidden="true">◎</div>
+        <h1>Ball Tracking <span>&amp; Gimbal Control</span></h1>
+        <form id="login-form">
+          <label for="password">Demo password</label>
+          <input id="password" type="password" autocomplete="current-password" required maxlength="256">
+          <p id="login-error" class="message" role="status"></p>
+          <button type="submit" class="primary">Open dashboard</button>
+        </form>
+      </section>
+    </div>
+
+    <div id="dashboard" class="shell" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">◎</div>
+          <div><span class="brand-name">Ball Tracking</span><span class="brand-sub">Gimbal control demo</span></div>
+        </div>
+        <div class="top-actions">
+          <span id="testing" class="tag testing" hidden>Testing mode</span>
+          <span id="socket-status" class="tag"><span class="dot"></span> Connecting</span>
+          <button id="settings" class="secondary" type="button" disabled>Settings</button>
+          <button id="logout" class="secondary" type="button">Log out</button>
+        </div>
+      </header>
+
+      <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-description">
+        <h2 id="settings-title">Camera-to-gimbal calibration</h2>
+        <p id="settings-description" class="hint">Configure the fixed ZED’s position and orientation relative to the gimbal base.</p>
+        <form id="calibration-form">
+          <fieldset>
+            <legend>Camera position · meters</legend>
+            <div class="offsets">
+              <label>X <input name="x" type="number" step="any" value="0" required></label>
+              <label>Y <input name="y" type="number" step="any" value="0" required></label>
+              <label>Z <input name="z" type="number" step="any" value="0" required></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Camera orientation · degrees</legend>
+            <div class="offsets">
+              <label>Pitch <input name="pitch" type="number" step="any" min="-360" max="360" value="0" required></label>
+              <label>Yaw <input name="yaw" type="number" step="any" min="-360" max="360" value="0" required></label>
+              <label>Roll <input name="roll" type="number" step="any" min="-360" max="360" value="0" required></label>
+            </div>
+          </fieldset>
+          <p id="calibration-error" class="message" role="alert" hidden></p>
+          <div class="dialog-actions">
+            <button id="cancel-settings" class="secondary" type="button">Cancel</button>
+            <button id="save-calibration" class="primary" type="submit">Save calibration</button>
+          </div>
+        </form>
+      </dialog>
+
+      <p id="banner" class="banner" role="status" hidden></p>
+      <div class="dashboard-grid">
+        <div class="left-column">
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Hardware controls</h2>
+              <span id="mode-status" class="tag">Manual</span>
+            </div>
+            <label class="field-label" for="mode">Operating mode</label>
+            <select id="mode" disabled>
+              <option value="manual">Manual mode</option>
+              <option value="automatic">Automatic tracking</option>
+            </select>
+            <p id="target-status" class="hint">Complete setup to enable controls.</p>
+            <p id="hardware-warning" class="message" role="status" hidden></p>
+
+            <div class="axis">
+              <div class="axis-heading"><h3>Pitch</h3><span id="pitch-status" class="axis-status"><span class="dot"></span> Waiting</span></div>
+              <div class="axis-reading"><output id="pitch-angle">—</output><span>rad measured</span></div>
+              <label class="field-label slider-label" for="pitch-slider">Target angle <output id="pitch-target">—</output></label>
+              <input id="pitch-slider" type="range" min="0" max="4.18879" step="any" value="0" disabled>
+              <div class="range-ends"><span>0</span><span>4.18879 rad</span></div>
+              <div class="direction-buttons">
+                <button class="secondary nudge" type="button" data-axis="pitch" data-step="-1" disabled>↓ Down</button>
+                <button class="secondary nudge" type="button" data-axis="pitch" data-step="1" disabled>↑ Up</button>
+              </div>
+              <p class="message" id="pitch-error" role="status" hidden></p>
+            </div>
+
+            <div class="axis">
+              <div class="axis-heading"><h3>Yaw</h3><span id="yaw-status" class="axis-status"><span class="dot"></span> Waiting</span></div>
+              <div class="axis-reading"><output id="yaw-angle">—</output><span>rad measured</span></div>
+              <label class="field-label slider-label" for="yaw-slider">Target angle <output id="yaw-target">—</output></label>
+              <input id="yaw-slider" type="range" min="0" max="6.283185307179586" step="any" value="0" disabled>
+              <div class="range-ends"><span>0</span><span>6.28318 rad</span></div>
+              <div class="direction-buttons">
+                <button class="secondary nudge" type="button" data-axis="yaw" data-step="-1" disabled>← Left</button>
+                <button class="secondary nudge" type="button" data-axis="yaw" data-step="1" disabled>Right →</button>
+              </div>
+              <p class="message" id="yaw-error" role="status" hidden></p>
+            </div>
+
+            <div class="axis">
+              <div class="panel-heading"><h3>LED controls</h3><span class="tag">Stub driver</span></div>
+              <div class="led-control">
+                <div class="axis-heading">
+                  <h3>Percentage LED</h3>
+                  <label class="arm-switch"><input id="led-percentage-arm" type="checkbox" role="switch" aria-label="Arm percentage LED controller" disabled><span>Arm</span></label>
+                </div>
+                <p id="led-percentage-status" class="hint" role="status">Disarmed</p>
+                <label class="field-label slider-label" for="led-percentage-slider">Percentage <output id="led-percentage-value">0%</output></label>
+                <input id="led-percentage-slider" type="range" min="0" max="20" step="0.1" value="0" disabled>
+                <div class="range-ends"><span>0%</span><span>20%</span></div>
+                <p id="led-percentage-error" class="message" role="status" hidden></p>
+              </div>
+              <div class="led-control">
+                <div class="axis-heading">
+                  <h3>Button LED</h3>
+                  <label class="arm-switch"><input id="led-button-arm" type="checkbox" role="switch" aria-label="Arm button LED controller" disabled><span>Arm</span></label>
+                </div>
+                <p id="led-button-status" class="hint" role="status">Disarmed</p>
+                <div class="led-button-row"><button id="led-activate" class="secondary" type="button" disabled>Activate</button><output id="led-activations" class="hint">Actions sent · 0</output></div>
+                <p id="led-button-error" class="message" role="status" hidden></p>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel setup-panel">
+            <div class="panel-heading"><h2>Camera setup</h2><span id="setup-status" class="tag">Setup required</span></div>
+            <form id="setup-form">
+              <label class="field-label" for="model">ONNX model</label>
+              <select id="model"></select>
+              <p id="model-hint" class="hint"></p>
+              <p class="hint">Camera-to-gimbal offsets are available in Settings.</p>
+              <button type="submit" class="primary" disabled>Apply setup</button>
+            </form>
+          </section>
+        </div>
+
+        <div class="right-column">
+          <section class="panel video-panel">
+            <div class="panel-heading"><h2>Live camera</h2><span id="camera-status" class="tag">Waiting for setup</span></div>
+            <div class="video-frame">
+              <img id="camera-image" alt="Live ZED left-camera feed with ball detection and tracking overlays" hidden>
+              <div id="video-placeholder">Choose a model and apply setup to start the camera.</div>
+            </div>
+            <div class="video-caption"><span id="frame-rate">Up to 20 FPS</span><span id="target-legend">No automatic target</span></div>
+            <div class="fps-readings" aria-label="Measured frame rates">
+              <span title="Shared camera capture and depth-processing rate reported by the ZED SDK get_current_fps()">Capture / depth <output id="camera-fps">—</output> FPS</span>
+              <span title="Decoded preview frames scheduled for display in this browser">Web <output id="web-fps">—</output> FPS</span>
+            </div>
+          </section>
+
+          <section class="panel graph-panel">
+            <div class="panel-heading"><h2>3D tracking</h2><button id="reset-view" class="secondary" type="button">Reset view</button></div>
+            <div class="graph-frame"><canvas id="graph" tabindex="0" aria-label="3D centroid graph. Drag to rotate, Shift and drag to pan, scroll to zoom. Arrow keys also rotate."></canvas></div>
+            <div class="legend"><span class="ball-key">Ball history</span><span class="person-key">Live people</span><span class="path-key">Projectile trajectory</span></div>
+            <p id="world-status" class="hint">Waiting for world pose. Drag to rotate · Shift + drag to pan · Scroll to zoom.</p>
+          </section>
+        </div>
+      </div>
+
+      <section id="simulation-panel" class="panel simulation-panel" hidden>
+        <div class="panel-heading"><h2>Simulation controls</h2></div>
+        <div class="simulation-actions">
+          <button type="button" data-fault="lost-target" class="secondary">Toggle ball visibility</button>
+          <button type="button" data-fault="pitch-offline" class="secondary">Toggle pitch connection</button>
+          <button type="button" data-fault="yaw-offline" class="secondary">Toggle yaw connection</button>
+          <button type="button" data-fault="yaw-timeout" class="secondary">Inject yaw timeout</button>
+          <button type="button" data-fault="restore" class="secondary">Restore simulation</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
