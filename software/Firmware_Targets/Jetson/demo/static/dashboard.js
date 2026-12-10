@@ -236,7 +236,6 @@ function fillSetup(message) {
   sliders.pitch.max = message.pitch_max;
   sliders.yaw.max = message.yaw_period;
   previewPeriod = 1000 / message.display_fps;
-  byId("frame-rate").textContent = "Up to " + message.display_fps + " FPS";
   setupForm.querySelector("button").disabled = false;
   schedulePreview();
 }

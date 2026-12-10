@@ -108,10 +108,10 @@
             </div>
 
             <div class="axis">
-              <div class="panel-heading"><h3>LED controls</h3><span class="tag">Stub driver</span></div>
+              <div class="panel-heading"><h3>controls</h3><span class="tag">Stub driver</span></div>
               <div class="led-control">
                 <div class="axis-heading">
-                  <h3>Percentage LED</h3>
+                  <h3>Percentage</h3>
                   <label class="arm-switch"><input id="led-percentage-arm" type="checkbox" role="switch" aria-label="Arm percentage LED controller" disabled><span>Arm</span></label>
                 </div>
                 <p id="led-percentage-status" class="hint" role="status">Disarmed</p>
@@ -122,7 +122,7 @@
               </div>
               <div class="led-control">
                 <div class="axis-heading">
-                  <h3>Button LED</h3>
+                  <h3>Button</h3>
                   <label class="arm-switch"><input id="led-button-arm" type="checkbox" role="switch" aria-label="Arm button LED controller" disabled><span>Arm</span></label>
                 </div>
                 <p id="led-button-status" class="hint" role="status">Disarmed</p>
@@ -146,17 +146,23 @@
 
         <div class="right-column">
           <section class="panel video-panel">
-            <div class="panel-heading"><h2>Live camera</h2><span id="camera-status" class="tag">Waiting for setup</span></div>
+            <div class="panel-heading">
+              <h2>Live camera</h2>
+              <span id="camera-status" class="tag">Waiting for setup</span>
+            </div>
             <div class="video-frame">
               <img id="camera-image" alt="Live ZED left-camera feed with ball detection and tracking overlays" hidden>
               <div id="video-placeholder">Choose a model and apply setup to start the camera.</div>
             </div>
-            <div class="video-caption"><span id="frame-rate">Up to 20 FPS</span><span id="target-legend">No automatic target</span></div>
-            <div class="fps-readings" aria-label="Measured frame rates">
-              <span title="Shared camera capture and depth-processing rate reported by the ZED SDK get_current_fps()">Capture / depth <output id="camera-fps">—</output> FPS</span>
-              <span title="Decoded preview frames scheduled for display in this browser">Web <output id="web-fps">—</output> FPS</span>
+            <div class="video-caption">
+              <div class="fps-readings" aria-label="Measured frame rates">
+                <span title="Shared camera capture and depth-processing rate reported by the ZED SDK get_current_fps()">Capture / depth <output id="camera-fps">—</output> FPS</span>
+                <span title="Decoded preview frames scheduled for display in this browser">Web <output id="web-fps">—</output> FPS</span>
+              </div>
+              <span id="target-legend">No automatic target</span>
             </div>
           </section>
+
 
           <section class="panel graph-panel">
             <div class="panel-heading"><h2>3D tracking</h2><button id="reset-view" class="secondary" type="button">Reset view</button></div>
