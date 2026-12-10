@@ -4,3 +4,13 @@
 [submodule "software/Firmware_Targets/mks_esp32_dualfoc_v2/commander_interface/components/simpleFOCdrivers/Arduino-FOC-drivers"]
 	path = software/Firmware_Targets/mks_esp32_dualfoc_v2/commander_interface/components/simpleFOCdrivers/Arduino-FOC-drivers
 	url = https://github.com/simplefoc/Arduino-FOC-drivers.git
+[submodule "software/Firmware_Targets/common/FaultManager"]
+	path = software/Firmware_Targets/common/FaultManager
+	url = https://github.com/Brendanofawesome/FaultManager.git
+[submodule "software/Firmware_Targets/Launch_Controller/ESP32C3DSHOT"]
+	path = software/Firmware_Targets/Launch_Controller/ESP32C3DSHOT
+	url = https://github.com/Brendanofawesome/DShotRMT_ESP32C3.git
+	branch = ESP32C3-Support
+[submodule "software/Firmware_Targets/Launch_Controller/DShotRMT_NEO"]
+	path = software/Firmware_Targets/Launch_Controller/DShotRMT_NEO
+	url = https://github.com/DrGlaucous/DShotRMT_NEO.git
