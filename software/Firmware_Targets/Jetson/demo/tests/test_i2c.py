@@ -3,12 +3,57 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Lock
 from time import monotonic, sleep
+import os
 import unittest
+from unittest.mock import patch
 
 from frozendict import frozendict
 
 from Jetson.I2C_Driver.I2C_Devices.address_map_grabber import address_map_grabber
 from Jetson.I2C_Driver.I2C_Handler import I2CResult, I2CTransaction, Jetson_I2C_Handler
+from Jetson.I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import GimbalAxis
+from Jetson.demo.config import Settings
+from Jetson.demo.runtime import AxisState
+
+
+class AxisHealthTest(unittest.TestCase):
+    def test_failure_grace_is_per_device_and_only_success_resets_it(self):
+        driver = GimbalAxis("pitch", 0x55, {})
+        pitch = AxisState(driver, ready=True, angle=1, timestamp=100)
+        yaw = AxisState(GimbalAxis("yaw", 0x54, {}), ready=True, angle=2, timestamp=100)
+        pitch.failed(100, OSError("injected"))
+        self.assertFalse(pitch.snapshot(100.1, .35, 2)["connected"])
+        self.assertTrue(pitch.snapshot(101, .35, 2)["stale"])
+        self.assertTrue(pitch.controllable(101.99, 2))
+        pitch.failed(101.5, OSError("another failure"))
+        self.assertEqual(pitch.failure_since, 100)
+        self.assertFalse(pitch.controllable(102, 2))
+        self.assertTrue(yaw.controllable(102, 2))
+        pitch.succeeded()
+        self.assertTrue(pitch.ready)
+        self.assertTrue(pitch.controllable(103, 2))
+        pitch.failed(103, OSError("new failure streak"))
+        self.assertTrue(pitch.controllable(104.9, 2))
+        self.assertFalse(pitch.controllable(105, 2))
+
+    def test_no_movement_before_initial_measurement_and_zero_grace_is_immediate(self):
+        state = AxisState(GimbalAxis("pitch", 0x55, {}))
+        state.failed(100, OSError("initialization failed"))
+        self.assertFalse(state.controllable(100.01, 2))
+        state.succeeded()
+        self.assertFalse(state.controllable(100.02, 2))
+        state.angle = 1
+        state.failed(100.03, OSError("failed"))
+        self.assertFalse(state.controllable(100.03, 0))
+
+    def test_failure_grace_seconds_load_from_env_and_validate(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            path = Path(directory) / ".env"
+            path.write_text("DEMO_PASSWORD=test\nDEMO_I2C_FAILURE_GRACE_S=1.75\n")
+            self.assertEqual(Settings.load(True, path).i2c_failure_grace_s, 1.75)
+            path.write_text("DEMO_PASSWORD=test\nDEMO_I2C_FAILURE_GRACE_S=-1\n")
+            with self.assertRaises(ValueError):
+                Settings.load(True, path)
 
 
 class ProbeBus:

@@ -34,7 +34,7 @@ No files were deleted or renamed.
 
 ## Verified in simulation
 
-- **24 automated tests passed** with `python -m unittest discover -s Jetson/demo/tests -v`. The suite covers simultaneous authentication, retained sessions and protected streams, replacing pending setpoints, validation failures, independent device probing and recovery, nonoverlapping I2C transfers, duplicate polling prevention, dummy-device registration and fairness, ambiguous writes, mode-switch races, both parking paths, trajectory validity, bounded history, calibration and JPEG overlays.
+- **29 automated tests passed** with `python -m unittest discover -s Jetson/demo/tests -v`. The suite covers simultaneous authentication, retained sessions and protected streams, replacing pending setpoints, validation failures, independent device probing and recovery, nonoverlapping I2C transfers, duplicate polling prevention, dummy-device registration and fairness, ambiguous writes, mode-switch races, both parking paths, trajectory validity, bounded history, calibration and JPEG overlays.
 - **Chromium desktop and mobile walkthrough passed.** Verified password sign-in, local assets, setup, JPEG video, both sliders, automatic-mode lockout, the 3D graph's orbit, pan and zoom controls, no-ball parking, mobile width, logout, and graceful server shutdown.
 - JavaScript syntax validation passed with `node --check Jetson/demo/static/dashboard.js`. A launch log confirmed the standalone Uvicorn command ran the simulated service without ZED, I2C hardware, or OpenCV. The stream's configured 20 FPS cap was checked by sending a preview request early and verifying that the server deferred it.
 
@@ -91,3 +91,16 @@ Modified files for this correction are `software_predictor/ZedHandler.py`, `demo
 All 24 automated tests passed. Regression checks cover SDK FPS sampling, exact value propagation, zero and invalid samples, reset on camera stop, and the existing application behavior. Physical Jetson and ZED verification remains pending.
 
 The desktop and mobile Chromium walkthrough passed for the shared camera/depth readout, independent browser FPS, stalled preview display, stale telemetry, and recovery. The camera value in this walkthrough came from the synthetic camera.
+
+
+## I2C failure grace and stable controls update
+
+Added `DEMO_I2C_FAILURE_GRACE_S`, measured in seconds and defaulting to 2.0. Each initialized gimbal controller is marked offline immediately when a transaction fails. The first failure starts a deadline, subsequent failures preserve that deadline, and any successful transaction to the same controller clears it. Controller status and measured-angle freshness are independent of manual control availability. Both the backend acceptance and dispatch checks use the grace period. A failed pitch transaction does not disable yaw.
+
+The application observes all axis transactions through the existing worker, covering ready reads, current-angle reads, target readback, and target writes. New absolute targets can be sent during the grace period, including while a previous write is uncertain. A successful new absolute write establishes the confirmed target. Directional nudges use the latest confirmed target when measured feedback is stale, and automatic control continues to require fresh feedback. An initial valid measurement is still required before manual movement becomes available.
+
+Moved bus warnings, axis errors, LED errors, and hardware-command rejections into a fixed-height, scrollable Hardware status area below all hardware controls. Hardware command failures use this area instead of the page-level banner. Reserved status text space and single-line controller badges prevent control positions from changing as communication status changes.
+
+Modified files are `demo/config.py`, `demo/.env.example`, `demo/runtime.py`, `demo/static/index.html`, `demo/static/dashboard.css`, `demo/static/dashboard.js`, `demo/tests/test_i2c.py`, `demo/tests/test_app.py`, `demo/README.md`, and `demo/REPORT.md`. No files were added, deleted, or renamed.
+
+All 29 automated tests passed, including grace expiry, successful-transaction reset, independent device status, environment parsing, initial connection failures, delayed manual lockout, recovery, and existing regressions. A Chromium walkthrough verified live slider dragging during injected failures, disabling after the configured deadline, recovery, an unaffected second axis, and stable control positions through long errors and status changes on desktop and mobile. Physical hardware verification remains pending.

@@ -13,9 +13,11 @@ import math
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
-
+if TYPE_CHECKING:
+    from .ZedHandler import ZedCameraIntrinsics, ZedCameraPose, ZedObject2D, ZedObject3D
 
 
 # =============================================================================
@@ -124,10 +126,6 @@ def fit_trajectory(timestamps: Sequence[float] | np.ndarray, positions_xyz: Sequ
 # LIVE TRAJECTORY TRACKING (just a demo to see if the stuff works, don't use in final code)
 # =========================================================================================
 
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from .ZedHandler import ZedCameraIntrinsics, ZedCameraPose, ZedObject2D, ZedObject3D
-
 #maximum stored position samples for one ball
 MAX_MEASUREMENTS = 30
 
@@ -157,6 +155,7 @@ MAX_PLAUSIBLE_BALL_SPEED_MPS = 50.0
 
 #number of samples to check for each ball to see if a trajectory estimate is valid
 FIT_WINDOWS = (30, 24, 20, 16, 12, 8)
+
 
 
 #remove trajectory state when a ZED id has not appeared for this long

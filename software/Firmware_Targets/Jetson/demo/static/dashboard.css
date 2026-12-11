@@ -74,6 +74,12 @@ select, input[type="password"], input[type="number"] { width: 100%; min-height: 
 .hint { color: var(--soft); font-size: .78rem; line-height: 1.45; margin: 8px 0; }
 .hint:empty { display: none; }
 .axis { border-top: 1px solid var(--stroke); padding-top: 15px; margin-top: 16px; }
+.axis-heading { min-height: 22px; }
+.axis-status { white-space: nowrap; }
+#target-status { height: 2.9em; overflow-y: auto; }
+.hardware-status { margin-top: 18px; border-top: 1px solid var(--stroke); padding-top: 16px; }
+.hardware-errors { height: 8rem; overflow-y: auto; overflow-anchor: none; margin-top: 9px;
+  padding: 0 10px 10px; border: 1px solid var(--stroke); border-radius: 7px; background: var(--field); }
 .axis-reading { justify-content: flex-start; gap: 8px; margin: 7px 0 15px; color: var(--soft); font-size: .75rem; }
 .axis-reading output { color: var(--text); font-size: clamp(1.4rem, 2vw, 1.9rem); letter-spacing: -.045em; font-weight: 630; }
 output, .range-ends { font-variant-numeric: tabular-nums; }

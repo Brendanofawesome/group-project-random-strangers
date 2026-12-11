@@ -11,7 +11,7 @@ from time import monotonic
 
 from ..I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import GimbalAxis
 from ..I2C_Driver.I2C_Devices.LED_Controller_Driver import LEDControllerDriver
-from ..I2C_Driver.I2C_Handler import Jetson_I2C_Handler, Transfer
+from ..I2C_Driver.I2C_Handler import I2CTransaction, Jetson_I2C_Handler, Transfer
 from .config import Calibration, PITCH_MAX, Settings, YAW_PERIOD, load_calibration, save_calibration
 from .simulation import SimulatedBus, SimulatedCamera, SimulationState
 from .tracking import Histories, TargetTracker, clamp_angle, shortest_angle
@@ -44,12 +44,32 @@ class AxisState:
     executing: Motion | None = None
     park_attempts: int = 0
     park_done: bool = False
+    failure_since: float | None = None
 
-    def usable(self, now: float, stale_s: float) -> bool:
-        return self.ready and self.angle is not None and now - self.timestamp <= stale_s and not self.reconcile
+    def succeeded(self) -> None:
+        self.ready = True
+        self.failure_since = None
+        self.error = None
 
-    def snapshot(self, now: float, stale_s: float) -> dict:
-        return {"connected": self.ready, "angle": self.angle, "stale": not self.ready or now - self.timestamp > stale_s,
+    def failed(self, now: float, error: Exception) -> None:
+        if self.ready:
+            self.park_attempts = 0
+            self.park_done = False
+        self.ready = False
+        if self.failure_since is None:
+            self.failure_since = now
+        self.error = str(error)
+
+    def controllable(self, now: float, grace_s: float) -> bool:
+        return self.angle is not None and (self.failure_since is None or now - self.failure_since < grace_s)
+
+    def usable(self, now: float, stale_s: float, grace_s: float) -> bool:
+        return self.controllable(now, grace_s) and now - self.timestamp <= stale_s and not self.reconcile
+
+    def snapshot(self, now: float, stale_s: float, grace_s: float) -> dict:
+        return {"connected": self.ready, "angle": self.angle,
+                "stale": self.angle is None or now - self.timestamp > stale_s,
+                "controls_enabled": self.controllable(now, grace_s),
                 "target": self.target, "error": self.write_error or self.error, "busy": self.reconcile}
 
 
@@ -328,8 +348,9 @@ class Demo:
             state = self.axes.get(axis)
             if state is None:
                 raise ValueError("Controller is unconfigured")
-            if not state.usable(monotonic(), self.settings.stale_s) or self.bus.health(self.settings.blocked_s):
-                raise ValueError(f"{axis.title()} position is unavailable or stale")
+            now = monotonic()
+            if not state.controllable(now, self.settings.i2c_failure_grace_s):
+                raise ValueError(f"{axis.title()} controller is unavailable")
             if step is not None:
                 if type(step) is not int or step not in (-1, 1):
                     raise ValueError("Invalid step direction")
@@ -338,7 +359,10 @@ class Demo:
                 sign = 1 if axis == "pitch" else self.settings.yaw_right_sign
                 if sign is None:
                     raise ValueError("Configure the firmware yaw direction for directional movement")
-                self._queue_motion(axis, clamp_angle(axis, state.angle + sign * step * self.settings.nudge_rad), "nudge")
+                base = state.angle if now - state.timestamp <= self.settings.stale_s else state.target
+                if base is None:
+                    raise ValueError(f"Waiting for {axis} position or target readback")
+                self._queue_motion(axis, clamp_angle(axis, base + sign * step * self.settings.nudge_rad), "nudge")
                 return
             if type(angle) not in (int, float) or not math.isfinite(angle):
                 raise ValueError("Enter a finite angle in radians")
@@ -349,8 +373,24 @@ class Demo:
                 raise ValueError("Wait for the current nudge")
             self._queue_motion(axis, clamp_angle(axis, angle), "manual")
 
+    def _axis_transfer(self, name: str, transfer: Transfer) -> Transfer:
+        """Observe every bus transaction for this controller, including commands."""
+        def observed(transaction: I2CTransaction) -> bytes:
+            try:
+                response = transfer(transaction)
+            except Exception as error:
+                with self.lock:
+                    self.axes[name].failed(monotonic(), error)
+                raise
+            with self.lock:
+                self.axes[name].succeeded()
+            return response
+
+        return observed
+
     def _poll_axis(self, name: str, transfer: Transfer) -> None:
         state = self.axes[name]
+        transfer = self._axis_transfer(name, transfer)
         try:
             if not state.ready and not state.driver.read_ready(transfer):
                 raise OSError("Controller reported not ready")
@@ -364,18 +404,12 @@ class Demo:
                 raise ValueError("Target readback is outside the documented range")
         except Exception as error:
             with self.lock:
-                if state.ready:
-                    state.park_attempts = 0
-                    state.park_done = False
-                    state.target = None
-                state.ready = False
-                state.error = str(error)
+                state.failed(monotonic(), error)
             raise
         with self.lock:
             state.angle = clamp_angle(name, angle)
             state.timestamp = when
-            state.ready = True
-            state.error = None
+            state.succeeded()
             if recovered_target is not None:
                 state.target = clamp_angle(name, recovered_target)
                 state.reconcile = False
@@ -396,16 +430,17 @@ class Demo:
             if state.pending is not motion:
                 return
             state.pending = None
-            if (motion.epoch != self.epoch or not state.usable(now, self.settings.stale_s)
+            if (motion.epoch != self.epoch or not state.controllable(now, self.settings.i2c_failure_grace_s)
                     or now - motion.requested_at > self.settings.stale_s):
                 return
             state.executing = motion
             if motion.reason == "park":
                 state.park_attempts += 1
         try:
-            state.driver.write_target(transfer, motion.angle)
+            state.driver.write_target(self._axis_transfer(axis, transfer), motion.angle)
         except Exception as error:
             with self.lock:
+                state.failed(monotonic(), error)
                 state.reconcile = True
                 state.target = None
                 message = f"Target write uncertain: {error}"
@@ -416,6 +451,7 @@ class Demo:
             with self.lock:
                 state.target = motion.angle
                 state.write_error = None
+                state.reconcile = False
                 if motion.epoch == self.epoch and motion.reason == "park":
                     state.park_done = True
         finally:
@@ -454,7 +490,8 @@ class Demo:
         if self.settings.yaw_right_sign is None:
             self.target_status = "Configure firmware yaw direction for automatic tracking"
             return
-        if not all(self.axes.get(name) and self.axes[name].usable(now, self.settings.stale_s) for name in AXES):
+        if not all(self.axes.get(name) and self.axes[name].usable(
+                now, self.settings.stale_s, self.settings.i2c_failure_grace_s) for name in AXES):
             self.target_status = "Waiting for both controllers"
             return
         requested = self.target_tracker.corrections(target, self.calibration, self.axes["pitch"].angle,
@@ -472,7 +509,8 @@ class Demo:
 
     def _park(self, now: float) -> None:
         for name, state in self.axes.items():
-            if not state.usable(now, self.settings.stale_s) or state.executing or state.pending or state.park_done:
+            if (not state.controllable(now, self.settings.i2c_failure_grace_s)
+                    or state.executing or state.pending or state.park_done):
                 continue
             if state.target is not None and abs(shortest_angle(state.target, 0)) < 1e-6:
                 state.park_done = True
@@ -613,9 +651,10 @@ class Demo:
             return ({
                 "mode": self.mode, "transition": self.pending_mode, "camera": self.camera_status,
                 "target_status": self.target_status, "target": self.target_id, "pose": self.pose_live,
-                "axes": {name: self.axes[name].snapshot(now, self.settings.stale_s) if name in self.axes
+                "axes": {name: self.axes[name].snapshot(
+                         now, self.settings.stale_s, self.settings.i2c_failure_grace_s) if name in self.axes
                          else {"connected": False, "stale": True, "angle": None, "target": None,
-                               "error": self.configuration_error} for name in AXES},
+                               "controls_enabled": False, "error": self.configuration_error} for name in AXES},
                 "warning": self.configuration_error or self.bus.health(self.settings.blocked_s),
                 "leds": self._led_snapshot(),
                 "fps": {"camera": self.camera_fps if now - self.camera_fps_received <= 1 else None},

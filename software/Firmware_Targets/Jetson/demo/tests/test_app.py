@@ -14,6 +14,7 @@ from Jetson.demo.app import create_app
 from Jetson.demo.config import Calibration, SIM_MODEL, Settings, load_calibration
 from Jetson.demo.runtime import Demo
 from Jetson.demo.simulation import SimulatedCamera
+from Jetson.I2C_Driver.I2C_Handler import I2CTransaction
 
 ORIGIN = {"origin": "http://testserver"}
 
@@ -341,6 +342,48 @@ class AppTest(unittest.TestCase):
             sleep(.02)
         else:
             self.fail("Connected yaw controller failed to park after socket closed")
+
+    def test_any_successful_axis_transaction_resets_failure_grace(self):
+        demo = Demo(self.settings)
+        state = demo.axes["pitch"]
+        state.angle = 1
+        transfer = demo._axis_transfer("pitch", lambda transaction: b"\x00" * transaction.readCount)
+        operations = (
+            I2CTransaction(0x55, 0, readCount=1),
+            I2CTransaction(0x55, 1, readCount=4),
+            I2CTransaction(0x55, 2, readCount=4),
+            I2CTransaction(0x55, 2, b"\x00\x00\x00\x00"),
+        )
+        for transaction in operations:
+            state.failed(100, OSError("injected"))
+            self.assertFalse(state.controllable(103, 2))
+            transfer(transaction)
+            self.assertIsNone(state.failure_since)
+            self.assertTrue(state.ready)
+            self.assertTrue(state.controllable(103, 2))
+        self.assertIsNone(demo.axes["yaw"].failure_since)
+
+    def test_manual_controls_survive_a_failure_streak_until_grace_expires(self):
+        self.assertEqual(self.login().status_code, 200)
+        demo = self.app.state.demo
+        demo.settings = replace(demo.settings, i2c_failure_grace_s=.5, stale_s=.03)
+        with self.http.websocket_connect("/live", headers=ORIGIN) as socket:
+            self.configure(socket)
+            self.until(socket, lambda status, _: all(axis["connected"] for axis in status["axes"].values()))
+            demo.faults.set_fault("pitch-offline")
+            state = self.until(socket, lambda status, _: not status["axes"]["pitch"]["connected"])
+            self.assertTrue(state["axes"]["pitch"]["controls_enabled"])
+            for angle in (1.1, 1.3):
+                socket.send_json({"type": "target", "axis": "pitch", "angle": angle, "ack": True})
+                self.assertEqual(socket.receive_json()["type"], "ack")
+            state = self.until(socket, lambda status, _: not status["axes"]["pitch"]["controls_enabled"])
+            self.assertTrue(state["axes"]["yaw"]["controls_enabled"])
+            socket.send_json({"type": "target", "axis": "pitch", "angle": .5, "ack": True})
+            self.assertEqual(socket.receive_json()["type"], "error")
+            demo.faults.set_fault("restore")
+            state = self.until(socket, lambda status, _: status["axes"]["pitch"]["connected"]
+                               and status["axes"]["pitch"]["controls_enabled"])
+            self.assertLess(abs(state["axes"]["pitch"]["angle"]), .02)
 
     def test_timed_out_write_is_read_back_and_not_replayed(self):
         self.assertEqual(self.login().status_code, 200)

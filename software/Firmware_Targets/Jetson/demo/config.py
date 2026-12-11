@@ -65,6 +65,7 @@ class Settings:
     bus_gap_s: float = 0.004
     device_gap_s: float = 0.008
     stale_s: float = 0.35
+    i2c_failure_grace_s: float = 2.0
     blocked_s: float = 0.75
     lost_target_s: float = 0.22
     control_smoothing: float = 0.45
@@ -128,6 +129,7 @@ class Settings:
             fit_hz=number("FIT_HZ", 30, 1, 60), control_hz=number("CONTROL_HZ", 30, 1, 100),
             poll_s=number("POLL_S", .04, .005, 2), bus_gap_s=number("BUS_GAP_S", .004, 0, 1),
             device_gap_s=number("DEVICE_GAP_S", .008, 0, 1), stale_s=number("STALE_S", .35, .03, 10),
+            i2c_failure_grace_s=number("I2C_FAILURE_GRACE_S", 2.0, 0, 60),
             blocked_s=number("BLOCKED_S", .75, .05, 15), lost_target_s=number("LOST_TARGET_S", .22, .02, 5),
             control_smoothing=number("CONTROL_SMOOTHING", .45, .01, 1),
             ball_deadband_rad=number("BALL_DEADBAND_RAD", .015, .001, .2),

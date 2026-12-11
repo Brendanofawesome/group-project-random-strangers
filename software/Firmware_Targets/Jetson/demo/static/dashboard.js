@@ -33,6 +33,16 @@ const reloadingPage = performance.getEntriesByType("navigation")[0]?.type === "r
 const webFrameTimes = [];
 let backendFrameRates = null;
 let backendFrameRatesAt = -Infinity;
+let hardwareErrorTimer;
+
+function showHardwareError(message) {
+  clearTimeout(hardwareErrorTimer);
+  const error = byId("hardware-command-error");
+  error.textContent = message;
+  error.hidden = false;
+  byId("hardware-ok").hidden = true;
+  hardwareErrorTimer = setTimeout(() => { error.hidden = true; }, 3500);
+}
 
 image.addEventListener("load", () => {
   const loadedUrl = image.src;
@@ -180,6 +190,8 @@ function connect() {
         saveCalibration.disabled = false;
         calibrationError.textContent = message.message;
         calibrationError.hidden = false;
+      } else if (["target", "nudge", "led", "mode"].includes(message.action)) {
+        showHardwareError(message.message);
       } else {
         setupForm.querySelector("button").disabled = false;
         announce(message.message);
@@ -268,21 +280,22 @@ function updateTelemetry(data) {
   const warning = byId("hardware-warning");
   warning.hidden = !data.warning;
   warning.textContent = data.warning || "";
-  const manual = configured && data.mode === "manual" && !data.transition && !data.warning;
+  const manual = configured && data.mode === "manual" && !data.transition;
   for (const axis of axes) {
     const info = data.axes[axis];
-    const enabled = manual && info.connected && !info.stale && !info.busy;
+    const enabled = manual && info.controls_enabled;
     const slider = sliders[axis];
     slider.disabled = !enabled;
     for (const button of document.querySelectorAll('.nudge[data-axis="' + axis + '"]')) button.disabled = !enabled;
     const angle = byId(axis + "-angle");
     angle.value = info.angle == null ? "—" : info.angle.toFixed(3);
     angle.classList.toggle("issue", info.stale);
-    const name = info.busy ? "Checking target" : !info.connected ? "Offline" : info.stale ? "Stale" : "Connected";
+    const name = !info.connected ? (info.controls_enabled ? "Offline · retrying" : "Offline") :
+      info.busy ? "Checking target" : info.stale ? "Stale" : "Connected";
     status(byId(axis + "-status"), name, name === "Connected" ? "ok" : "issue");
     const error = byId(axis + "-error");
     error.hidden = !info.error;
-    error.textContent = info.error || "";
+    error.textContent = info.error ? axis[0].toUpperCase() + axis.slice(1) + " · " + info.error : "";
     const state = slideState[axis];
     if (!state.active && performance.now() > state.showUntil) {
       if (info.target != null) slider.value = info.target;
@@ -291,6 +304,7 @@ function updateTelemetry(data) {
   }
   graph.update(data.scene, data.target);
   updateLedControls(data.leds);
+  byId("hardware-ok").hidden = [...byId("hardware-errors").querySelectorAll(".message")].some(error => !error.hidden);
 }
 
 function updateLedControls(controllers) {
@@ -299,7 +313,7 @@ function updateLedControls(controllers) {
     ledArms[name].disabled = state.arm_pending;
     byId("led-" + name + "-status").textContent = state.pending ? "Updating" : state.armed ? "Armed" : "Disarmed";
     const error = byId("led-" + name + "-error");
-    error.textContent = state.error || "";
+    error.textContent = state.error ? (name === "percentage" ? "Percentage LED" : "Button LED") + " · " + state.error : "";
     error.hidden = !state.error;
   }
   const percentage = controllers.percentage;
@@ -625,7 +639,7 @@ class Graph {
         this.point(point, ball.id === this.target ? "#fff1ab" : "#73ebbc", ball.id === this.target ? 6 : 4.5);
         const [x, y] = this.project(point);
         ctx.fillStyle = "#d5e6e8";
-        ctx.fillText(`Ball ${ball.id}`, x + 8, y - 6);
+        ctx.fillText(String(ball.id), x + 8, y - 6);
       }
     }
   }

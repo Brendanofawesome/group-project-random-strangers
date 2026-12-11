@@ -79,7 +79,6 @@
               <option value="automatic">Automatic tracking</option>
             </select>
             <p id="target-status" class="hint">Complete setup to enable controls.</p>
-            <p id="hardware-warning" class="message" role="status" hidden></p>
 
             <div class="axis">
               <div class="axis-heading"><h3>Pitch</h3><span id="pitch-status" class="axis-status"><span class="dot"></span> Waiting</span></div>
@@ -91,7 +90,6 @@
                 <button class="secondary nudge" type="button" data-axis="pitch" data-step="-1" disabled>↓ Down</button>
                 <button class="secondary nudge" type="button" data-axis="pitch" data-step="1" disabled>↑ Up</button>
               </div>
-              <p class="message" id="pitch-error" role="status" hidden></p>
             </div>
 
             <div class="axis">
@@ -104,7 +102,6 @@
                 <button class="secondary nudge" type="button" data-axis="yaw" data-step="-1" disabled>← Left</button>
                 <button class="secondary nudge" type="button" data-axis="yaw" data-step="1" disabled>Right →</button>
               </div>
-              <p class="message" id="yaw-error" role="status" hidden></p>
             </div>
 
             <div class="axis">
@@ -118,7 +115,6 @@
                 <label class="field-label slider-label" for="led-percentage-slider">Percentage <output id="led-percentage-value">0%</output></label>
                 <input id="led-percentage-slider" type="range" min="0" max="20" step="0.1" value="0" disabled>
                 <div class="range-ends"><span>0%</span><span>20%</span></div>
-                <p id="led-percentage-error" class="message" role="status" hidden></p>
               </div>
               <div class="led-control">
                 <div class="axis-heading">
@@ -127,9 +123,20 @@
                 </div>
                 <p id="led-button-status" class="hint" role="status">Disarmed</p>
                 <div class="led-button-row"><button id="led-activate" class="secondary" type="button" disabled>Activate</button><output id="led-activations" class="hint">Actions sent · 0</output></div>
-                <p id="led-button-error" class="message" role="status" hidden></p>
               </div>
             </div>
+            <section class="hardware-status" aria-label="Hardware status messages">
+              <h3>Hardware status</h3>
+              <div id="hardware-errors" class="hardware-errors" role="status" aria-live="polite">
+                <p id="hardware-ok" class="hint">No hardware errors.</p>
+                <p id="hardware-warning" class="message" hidden></p>
+                <p id="pitch-error" class="message" hidden></p>
+                <p id="yaw-error" class="message" hidden></p>
+                <p id="led-percentage-error" class="message" hidden></p>
+                <p id="led-button-error" class="message" hidden></p>
+                <p id="hardware-command-error" class="message" hidden></p>
+              </div>
+            </section>
           </section>
 
           <section class="panel setup-panel">
@@ -146,10 +153,7 @@
 
         <div class="right-column">
           <section class="panel video-panel">
-            <div class="panel-heading">
-              <h2>Live camera</h2>
-              <span id="camera-status" class="tag">Waiting for setup</span>
-            </div>
+            <div class="panel-heading"><h2>Live camera</h2><span id="camera-status" class="tag">Waiting for setup</span></div>
             <div class="video-frame">
               <img id="camera-image" alt="Live ZED left-camera feed with ball detection and tracking overlays" hidden>
               <div id="video-placeholder">Choose a model and apply setup to start the camera.</div>
@@ -162,7 +166,6 @@
               <span id="target-legend">No automatic target</span>
             </div>
           </section>
-
 
           <section class="panel graph-panel">
             <div class="panel-heading"><h2>3D tracking</h2><button id="reset-view" class="secondary" type="button">Reset view</button></div>
