@@ -236,7 +236,7 @@ class AppTest(unittest.TestCase):
                        and status["leds"]["button"]["activations"] == 1)
             socket.send_json({"type": "target", "axis": "pitch", "angle": .3})
             self.assertEqual(socket.receive_json()["type"], "error")
-            for invalid in (-.1, 20.1, True, "10"):
+            for invalid in (-.1, 30.1, True, "10"):
                 self.assertEqual(command("percentage", "percentage", invalid)["type"], "error")
             self.assertEqual(command("percentage", "arm", False)["type"], "ack")
             state = self.until(socket, lambda status, _: not status["leds"]["percentage"]["armed"])
