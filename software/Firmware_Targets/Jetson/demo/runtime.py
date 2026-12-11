@@ -100,10 +100,17 @@ class Demo:
             i2c_transmitter_timeout=settings.i2c_transmitter_timeout,
         )
         self.axes: dict[str, AxisState] = {}
-        self.led_driver = LEDControllerDriver()
+        self.led_driver = LEDControllerDriver(hardware=not settings.testing)
+        self.led_read_error: str | None = None
         self.led_epochs = {"percentage": 0, "button": 0}
         self.led_pending: dict[tuple[str, str], Future] = {}
         self.led_errors: dict[str, str | None] = {"percentage": None, "button": None}
+        if not settings.testing:
+            address = self.led_driver.ADDRESS
+            if address in (settings.pitch_address, settings.yaw_address):
+                raise ValueError("LED controller address 0x62 conflicts with a gimbal controller")
+            self.bus.register_device("led", address, min_gap=settings.device_gap_s)
+            self.bus.register_poll("led", "readback", .25, self._poll_led)
         self.configuration_error = None
         try:
             registers = settings.registers()
@@ -312,8 +319,18 @@ class Demo:
             arm = self.led_pending.get((name, "arm"))
             state["arm_pending"] = arm is not None and not arm.done()
             state["pending"] = any(key[0] == name and not request.done() for key, request in self.led_pending.items())
-            state["error"] = self.led_errors[name]
+            state["error"] = self.led_errors[name] or self.led_read_error
         return controllers
+
+    def _poll_led(self, transfer: Transfer) -> None:
+        try:
+            self.led_driver.poll(transfer)
+        except (OSError, ValueError) as error:
+            with self.lock:
+                self.led_read_error = f"LED readback: {error}"
+            raise
+        with self.lock:
+            self.led_read_error = None
 
     def change_mode(self, mode: str) -> None:
         if mode not in ("manual", "automatic"):
