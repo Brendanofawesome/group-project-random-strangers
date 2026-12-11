@@ -48,9 +48,35 @@ For a column vector measured in the left-camera frame, the transform is
 `point_base = R_y(-yaw) R_x(pitch) R_z(roll) point_camera + translation_base`.
 This applies roll, pitch, yaw, then translation. Convert the resulting vector to yaw using `atan2(X, -Z)` and pitch using `atan2(hypot(X, Z), -Y)`. Near the vertical axis, keep the measured yaw rather than swinging toward an unstable azimuth. Automatic mode uses the principal pitch solution from 0 through π to avoid switching over the top. Manual mode exposes the full firmware pitch range. With materially separated pivots, the single-origin model can miss nearby targets. Measure that geometry before extending the model.
 
-The ZED SDK provides the optical frame and a separate gravity-aligned world pose. The 3D display uses world meters, with gravity along −Y. For every matched detection, the app transforms the centroid from the optical frame into the world frame. It reprojects predicted world points into the rectified left image using the inverse camera pose and left intrinsics. The latest valid camera-local 3D ball position is sufficient for gimbal aiming. Gimbal angle samples are used as control feedback. They do not enter the world transform because the camera is fixed. A nonlevel or moving base needs an updated calibration, and physically moving the ZED requires reacquiring the world frame. [ZED coordinate frames](https://docs.stereolabs.com/docs/development/zed-sdk/modules/positional-tracking/coordinate-frames)
+The ZED SDK provides the optical frame and a separate gravity-aligned world pose. Ballistic fitting uses gravity-aligned world meters, with gravity along −Y. The 3D display expresses positions in the calibrated gimbal base frame, in meters. For every matched detection, the app transforms the centroid from the optical frame into the world frame. It reprojects predicted world points into the rectified left image using the inverse camera pose and left intrinsics. The latest valid camera-local 3D ball position is sufficient for gimbal aiming. Gimbal angle samples are used as control feedback. They do not enter the world transform because the camera is fixed. A nonlevel or moving base needs an updated calibration, and physically moving the ZED requires reacquiring the world frame. [ZED coordinate frames](https://docs.stereolabs.com/docs/development/zed-sdk/modules/positional-tracking/coordinate-frames)
 
 Check calibration by placing a ball at known locations centered, left, right, high, and low relative to the gimbal base. Use the dashboard to confirm the directions before running a moving-ball demonstration.
+
+## 3D view origin and hardware markers
+
+The gimbal base is the 3D graph origin at `(0, 0, 0)`. A labelled **Gimbal (origin)** marker identifies that point. The labelled **Camera** marker is at the saved camera X, Y, and Z offsets, using the left optical center as the camera reference point. The graph axes follow the gimbal base convention, with +X right, +Y up, and −Z forward. Mouse orbit rotates around the gimbal, while pan and zoom adjust the view.
+
+Ball points, their detection histories, live people, active predictions, and saved trajectory lines all use this same display frame. Each world-space point is transformed with `p_base = R_base_camera R_world_camera.T (p_world - t_world_camera) + t_base_camera`, using the pose associated with the displayed scene and the saved calibration. Ballistic calculations and video overlays use the gravity-aligned world data.
+
+Saving calibration updates both hardware markers and the rendered tracking geometry on the next display update. With zero positional offsets, camera and gimbal occupy the same point. A ring and a filled dot, with separately placed labels, identify both markers there. Hardware markers are available while waiting for a valid camera world pose.
+
+## CP2112 transmitter recovery
+
+`DEMO_I2C_TRANSMITTER_TIMEOUT` defaults to 10 seconds. Set it to `0` to disable
+automatic reset. The first failed bus transfer starts this timer, and any successful
+read or write on the shared bus clears it. If the timer expires, the worker sends
+the CP2112 the same reset report used by `HidSmbus_Reset`, waits for USB
+re-enumeration, and reopens the adapter on its original USB interface. A later
+reset requires another full failure window. This timer is separate from the
+per-controller failure grace period.
+
+Set `DEMO_I2C_BUS` to the CP2112's initial Linux bus number. The app user needs
+access to `/dev/i2c-*` for transactions and read/write access to the matching
+`/dev/hidraw*` for recovery, including after re-enumeration. Check the app log for
+reset and permission errors. Reset restores the bridge's SMBus configuration to
+its defaults. Testing mode uses a simulated bus and does not access USB. If a
+kernel transfer blocks, the worker must wait for it to return before sending the
+reset.
 
 ## Temporary I2C failures
 

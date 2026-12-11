@@ -190,6 +190,25 @@ class AppTest(unittest.TestCase):
         self.assertEqual(restored.setup_info()["calibration"], asdict(updated))
         self.assertEqual(restored.saved_model, SIM_MODEL)
 
+    def test_gimbal_origin_and_camera_landmark_follow_saved_calibration(self):
+        self.assertEqual(self.login().status_code, 200)
+        with self.http.websocket_connect("/live", headers=ORIGIN) as socket:
+            self.assertEqual(socket.receive_json()["type"], "setup")
+            state, _ = self.preview(socket)
+            self.assertEqual(state["scene"]["landmarks"][0], {"label": "Gimbal", "point": [0, 0, 0]})
+            calibration = Calibration(x=1.2, y=.5, z=-.7, yaw=35)
+            socket.send_json({"type": "calibration", "calibration": asdict(calibration)})
+            self.assertEqual(socket.receive_json()["action"], "calibration")
+            state, _ = self.preview(socket)
+            self.assertFalse(state["pose"])
+            self.assertEqual(state["scene"]["landmarks"][1], {"label": "Camera", "point": [1.2, .5, -.7]})
+            socket.send_json({"type": "configure", "model": SIM_MODEL, "calibration": asdict(calibration)})
+            self.assertEqual(socket.receive_json()["action"], "configure")
+            state = self.until(socket, lambda status, _: status["pose"] and bool(status["scene"]["people"]))
+            self.assertEqual(state["scene"]["landmarks"], [
+                {"label": "Gimbal", "point": [0, 0, 0]}, {"label": "Camera", "point": [1.2, .5, -.7]},
+            ])
+
     def test_led_controls_have_independent_arms_and_work_in_automatic_mode(self):
         self.assertEqual(self.login().status_code, 200)
         demo = self.app.state.demo

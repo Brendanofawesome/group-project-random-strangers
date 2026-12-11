@@ -14,8 +14,8 @@ from ..I2C_Driver.I2C_Devices.LED_Controller_Driver import LEDControllerDriver
 from ..I2C_Driver.I2C_Handler import I2CTransaction, Jetson_I2C_Handler, Transfer
 from .config import Calibration, PITCH_MAX, Settings, YAW_PERIOD, load_calibration, save_calibration
 from .simulation import SimulatedBus, SimulatedCamera, SimulationState
-from .tracking import Histories, TargetTracker, clamp_angle, shortest_angle
-from .vision import Frame, ZedCamera, encode_preview
+from .tracking import Histories, TargetTracker, clamp_angle, scene_in_gimbal, shortest_angle
+from .vision import Frame, Pose, ZedCamera, encode_preview
 
 log = logging.getLogger(__name__)
 AXES = ("pitch", "yaw")
@@ -97,6 +97,7 @@ class Demo:
         self.bus = Jetson_I2C_Handler(
             settings.i2c_bus, transport_factory=(lambda: SimulatedBus(settings, self.faults)) if settings.testing else None,
             bus_gap=settings.bus_gap_s,
+            i2c_transmitter_timeout=settings.i2c_transmitter_timeout,
         )
         self.axes: dict[str, AxisState] = {}
         self.led_driver = LEDControllerDriver()
@@ -130,6 +131,7 @@ class Demo:
         self.image: bytes | None = None
         self.image_sequence = 0
         self.scene: dict = {"balls": [], "people": [], "flights": [], "active": []}
+        self.scene_pose: Pose | None = None
         self.pose_live = False
         self.camera_fps: float | None = None
         self.camera_fps_received = float("-inf")
@@ -190,6 +192,7 @@ class Demo:
                 self.latest_preview = None
                 self.image = None
                 self.scene = {"balls": [], "people": [], "flights": [], "active": []}
+                self.scene_pose = None
                 self.pose_live = False
                 self.image_sequence += 1
                 self.camera_status = "Opening camera" if model is not None else "Camera model not selected"
@@ -641,6 +644,7 @@ class Demo:
             with self.lock:
                 if revision == self.camera_revision:
                     self.scene, self.pose_live = scene, pose_live
+                    self.scene_pose = histories.pose
                     if jpeg is not None and self.latest_preview is not None:
                         self.image = jpeg
                         self.image_sequence += 1
@@ -658,5 +662,6 @@ class Demo:
                 "warning": self.configuration_error or self.bus.health(self.settings.blocked_s),
                 "leds": self._led_snapshot(),
                 "fps": {"camera": self.camera_fps if now - self.camera_fps_received <= 1 else None},
-                "scene": self.scene, "image_sequence": self.image_sequence,
+                "scene": scene_in_gimbal(self.scene, self.calibration, self.scene_pose),
+                "image_sequence": self.image_sequence,
             }, self.image)

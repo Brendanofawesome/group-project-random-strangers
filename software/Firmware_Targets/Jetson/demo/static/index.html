@@ -118,7 +118,7 @@
               </div>
               <div class="led-control">
                 <div class="axis-heading">
-                  <h3>Button</h3>
+                  <h3>Button LED</h3>
                   <label class="arm-switch"><input id="led-button-arm" type="checkbox" role="switch" aria-label="Arm button LED controller" disabled><span>Arm</span></label>
                 </div>
                 <p id="led-button-status" class="hint" role="status">Disarmed</p>
@@ -169,9 +169,9 @@
 
           <section class="panel graph-panel">
             <div class="panel-heading"><h2>3D tracking</h2><button id="reset-view" class="secondary" type="button">Reset view</button></div>
-            <div class="graph-frame"><canvas id="graph" tabindex="0" aria-label="3D centroid graph. Drag to rotate, Shift and drag to pan, scroll to zoom. Arrow keys also rotate."></canvas></div>
-            <div class="legend"><span class="ball-key">Ball history</span><span class="person-key">Live people</span><span class="path-key">Projectile trajectory</span></div>
-            <p id="world-status" class="hint">Waiting for world pose. Drag to rotate · Shift + drag to pan · Scroll to zoom.</p>
+            <div class="graph-frame"><canvas id="graph" tabindex="0" aria-label="3D tracking relative to the gimbal origin, with labelled camera and gimbal points. Drag to rotate, Shift and drag to pan, scroll to zoom. Arrow keys also rotate."></canvas></div>
+            <div class="legend"><span class="ball-key">Ball history</span><span class="person-key">Live people</span><span class="path-key">Projectile trajectory</span><span class="camera-key">Camera</span><span class="gimbal-key">Gimbal origin</span></div>
+            <p id="world-status" class="hint">Gimbal origin · meters. Drag to rotate · Shift + drag to pan · Scroll to zoom.</p>
           </section>
         </div>
       </div>

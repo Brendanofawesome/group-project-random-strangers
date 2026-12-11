@@ -34,7 +34,7 @@ No files were deleted or renamed.
 
 ## Verified in simulation
 
-- **29 automated tests passed** with `python -m unittest discover -s Jetson/demo/tests -v`. The suite covers simultaneous authentication, retained sessions and protected streams, replacing pending setpoints, validation failures, independent device probing and recovery, nonoverlapping I2C transfers, duplicate polling prevention, dummy-device registration and fairness, ambiguous writes, mode-switch races, both parking paths, trajectory validity, bounded history, calibration and JPEG overlays.
+- **32 automated tests passed** with `python -m unittest discover -s Jetson/demo/tests -v`. The suite covers simultaneous authentication, retained sessions and protected streams, replacing pending setpoints, validation failures, independent device probing and recovery, nonoverlapping I2C transfers, duplicate polling prevention, dummy-device registration and fairness, ambiguous writes, mode-switch races, both parking paths, trajectory validity, bounded history, calibration and JPEG overlays.
 - **Chromium desktop and mobile walkthrough passed.** Verified password sign-in, local assets, setup, JPEG video, both sliders, automatic-mode lockout, the 3D graph's orbit, pan and zoom controls, no-ball parking, mobile width, logout, and graceful server shutdown.
 - JavaScript syntax validation passed with `node --check Jetson/demo/static/dashboard.js`. A launch log confirmed the standalone Uvicorn command ran the simulated service without ZED, I2C hardware, or OpenCV. The stream's configured 20 FPS cap was checked by sending a preview request early and verifying that the server deferred it.
 
@@ -104,3 +104,32 @@ Moved bus warnings, axis errors, LED errors, and hardware-command rejections int
 Modified files are `demo/config.py`, `demo/.env.example`, `demo/runtime.py`, `demo/static/index.html`, `demo/static/dashboard.css`, `demo/static/dashboard.js`, `demo/tests/test_i2c.py`, `demo/tests/test_app.py`, `demo/README.md`, and `demo/REPORT.md`. No files were added, deleted, or renamed.
 
 All 29 automated tests passed, including grace expiry, successful-transaction reset, independent device status, environment parsing, initial connection failures, delayed manual lockout, recovery, and existing regressions. A Chromium walkthrough verified live slider dragging during injected failures, disabling after the configured deadline, recovery, an unaffected second axis, and stable control positions through long errors and status changes on desktop and mobile. Physical hardware verification remains pending.
+
+
+## Gimbal origin and labelled hardware points update
+
+The 3D display now uses the calibrated gimbal base as its origin. Camera and Gimbal (origin) markers are labelled directly in the graph and have distinct colors and marker styles. The camera point uses the saved positional offsets. Labels are separated when the markers coincide at zero offsets, and graph rotation uses the gimbal as its pivot.
+
+The telemetry presentation converts ball histories, people, live trajectories, and saved trajectories from their stored gravity-aligned world coordinates into the gimbal frame. This reuses the existing camera-to-gimbal calibration, applies the inverse camera world pose, and creates a transformed display copy. Calibration changes update that copy on the next telemetry request. Hardware markers are supplied even before a world pose is available.
+
+Modified files are `demo/tracking.py`, `demo/runtime.py`, `demo/static/index.html`, `demo/static/dashboard.css`, `demo/static/dashboard.js`, `demo/tests/test_tracking.py`, `demo/tests/test_app.py`, `demo/README.md`, and `demo/REPORT.md`. No files were added, deleted, or renamed.
+
+All 32 automated tests passed, including nonidentity pose and calibration transforms for every displayed geometry type, preservation of source world data, hardware markers before world pose, and calibration updates through the authenticated API. Chromium checks passed on desktop and mobile for both labels, coincident markers, rotation about the gimbal origin, pan and reset, live calibration updates, and trajectory display. Physical verification of calibration on the Jetson remains pending.
+## CP2112 transmitter recovery
+
+Added a 10-second bus-wide failure timer configured by `DEMO_I2C_TRANSMITTER_TIMEOUT`.
+Successful I2C transactions clear the timer. A sustained failure triggers the
+CP2112 HID reset report from the shared worker, which then reopens the adapter
+after re-enumeration.
+
+Added `I2C_Driver/cp2112.py` for Linux adapter discovery and the HID reset report.
+Updated `I2C_Driver/I2C_Handler.py` for timing and transport recovery,
+`demo/config.py` and `demo/runtime.py` to load and apply the setting,
+`demo/.env.example` and `demo/README.md` to document it, and
+`demo/tests/test_i2c.py` for recovery and bus-renumbering coverage. No files were
+deleted or renamed.
+
+All 34 automated tests passed. Tests use fake transports, a temporary sysfs
+layout, and a mocked HID ioctl. USB reset and re-enumeration on the Jetson still
+need physical verification.
+

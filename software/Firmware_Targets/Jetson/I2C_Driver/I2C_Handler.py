@@ -5,11 +5,14 @@ from collections import deque
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 import errno
+from math import isfinite
 from threading import Condition, Event, Lock, Thread
 from time import monotonic
 from typing import Callable, Generic, Protocol, TypeVar
 
 import logging
+
+from .cp2112 import CP2112
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -104,10 +107,22 @@ class Jetson_I2C_Handler:
     def __init__(self, i2c_bus_id: int = 1, *,
                  transport_factory: Callable[[], Transport] | None = None,
                  bus_gap: float = 0.004, command_limit: int = 12,
-                 command_burst: int = 3, max_backoff: float = 2.0):
+                 command_burst: int = 3, max_backoff: float = 2.0,
+                 i2c_transmitter_timeout: float = 10.0,
+                 reset_transmitter: Callable[[], bool] | None = None):
         if bus_gap < 0 or command_limit < 1 or command_burst < 1 or max_backoff <= 0:
             raise ValueError("Invalid I2C scheduler settings")
-        self._factory = transport_factory or (lambda: SMBusTransport(i2c_bus_id))
+        if not isfinite(i2c_transmitter_timeout) or i2c_transmitter_timeout < 0:
+            raise ValueError("Invalid I2C transmitter timeout")
+        if transport_factory is None:
+            bridge = CP2112(i2c_bus_id) if i2c_transmitter_timeout else None
+            transport_factory = lambda: SMBusTransport(bridge.bus_number() if bridge else i2c_bus_id)
+            if reset_transmitter is None and bridge is not None:
+                reset_transmitter = bridge.reset
+        self._factory = transport_factory
+        self._reset_transmitter = reset_transmitter if i2c_transmitter_timeout else None
+        self._transmitter_timeout = i2c_transmitter_timeout
+        self._reset_due: float | None = None
         self._transport: Transport | None = None
         self._bus_gap = bus_gap
         self._command_limit = command_limit
@@ -229,9 +244,12 @@ class Jetson_I2C_Handler:
                     if self._stop.is_set():
                         break
                     now = monotonic()
+                    reset_due = self._reset_due is not None and self._reset_due <= now
                     earliest = min(self._polls.values(), key=lambda item: item.next_due, default=None)
                     due = earliest is not None and earliest.next_due <= now
-                    if self._commands and (not due or consecutive_commands < self._command_burst):
+                    if reset_due:
+                        job = poll = None
+                    elif self._commands and (not due or consecutive_commands < self._command_burst):
                         job = self._commands.popleft()
                         poll = None
                     elif due:
@@ -240,10 +258,14 @@ class Jetson_I2C_Handler:
                         poll.in_progress = True
                         poll.last_started = now
                     else:
-                        delay = max(0.0, earliest.next_due - now) if earliest is not None else None
-                        self._condition.wait(delay)
+                        deadlines = [deadline for deadline in (
+                            earliest.next_due if earliest is not None else None, self._reset_due,
+                        ) if deadline is not None]
+                        self._condition.wait(min(deadlines) - now if deadlines else None)
                         continue
-                if job is not None:
+                if reset_due:
+                    self._recover_transmitter()
+                elif job is not None:
                     if job.future.set_running_or_notify_cancel():
                         try:
                             job.future.set_result(job.callback(self._transfer))
@@ -256,6 +278,24 @@ class Jetson_I2C_Handler:
         finally:
             if self._transport is not None:
                 self._transport.close()
+
+    def _recover_transmitter(self) -> None:
+        # Only a new failed transfer can start another reset window.
+        self._reset_due = None
+        if self._stop.is_set() or self._reset_transmitter is None:
+            return
+        try:
+            if not self._reset_transmitter():
+                return
+            transport, self._transport = self._transport, None
+            self._open_after = monotonic() + self._max_backoff
+            with self._condition:
+                self._open_error = "CP2112 reset sent. Waiting for USB re-enumeration."
+            log.warning("%s", self._open_error)
+            if transport is not None:
+                transport.close()
+        except OSError as error:
+            log.warning("CP2112 reset could not complete: %s", error)
 
     def _poll(self, poll: Poll) -> None:
         try:
@@ -304,6 +344,7 @@ class Jetson_I2C_Handler:
             raise RuntimeError("I2C worker is stopping")
         with self._condition:
             self._active_since = monotonic()
+            started = self._active_since
         try:
             if self._transport is None:
                 self._open_transport()
@@ -319,7 +360,12 @@ class Jetson_I2C_Handler:
                 raise
             if len(response) != transaction.readCount:
                 raise OSError(f"Expected {transaction.readCount} I2C bytes, received {len(response)}")
+            self._reset_due = None
             return response
+        except OSError:
+            if self._reset_transmitter is not None and self._reset_due is None:
+                self._reset_due = started + self._transmitter_timeout
+            raise
         finally:
             finished = monotonic()
             self._last_bus_finish = finished

@@ -1,5 +1,6 @@
 from pathlib import Path
 from collections import deque
+from copy import deepcopy
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
 import importlib
@@ -12,7 +13,7 @@ import unittest
 import numpy as np
 
 from Jetson.demo.config import Calibration, Settings, load_calibration, save_calibration
-from Jetson.demo.tracking import Histories, TargetTracker, aim_angles, camera_in_base
+from Jetson.demo.tracking import Histories, TargetTracker, aim_angles, camera_in_base, scene_in_gimbal
 from Jetson.demo.vision import BALL, PERSON, Detection, Frame, Intrinsics, Pose, ZedCamera, encode_preview
 from Jetson.software_predictor.projectileMotion import BallMeasurement, fit_recent_trajectory
 
@@ -80,6 +81,33 @@ class TrackingTest(unittest.TestCase):
             self.assertEqual(load_calibration(path), (offsets, "sample.onnx"))
         with self.assertRaises(ValueError):
             Calibration.parse(dict(x=float("nan"), y=0, z=0, pitch=0, yaw=0, roll=0))
+
+    def test_gimbal_scene_transforms_histories_people_and_all_trajectories(self):
+        pose = Pose(np.array(((1, 0, 0), (0, 0, -1), (0, 1, 0))), np.array((10, 20, 30)))
+        points = [(11, 23, 32), (10.5, 24, 29.8)]
+        scene = {
+            "balls": [{"id": 3, "current": True, "points": points}],
+            "people": [{"id": 40, "point": points[1]}],
+            "flights": [{"id": 1, "ball": 3, "points": points, "live": False}],
+            "active": [{"id": 2, "ball": 3, "points": points, "live": True}],
+        }
+        original = deepcopy(scene)
+        converted = scene_in_gimbal(scene, Calibration(x=1, y=2, z=3, yaw=90), pose)
+        for name in ("balls", "flights", "active"):
+            np.testing.assert_allclose(converted[name][0]["points"], [[4, 4, 4], [5, 1.8, 3.5]])
+        np.testing.assert_allclose(converted["people"][0]["point"], [5, 1.8, 3.5])
+        self.assertEqual(converted["landmarks"], [
+            {"label": "Gimbal", "point": [0, 0, 0]}, {"label": "Camera", "point": [1, 2, 3]},
+        ])
+        self.assertEqual(scene, original)
+
+    def test_camera_and_gimbal_landmarks_exist_without_world_pose(self):
+        scene = {"balls": [{"points": [[1, 2, 3]]}], "people": [], "flights": [], "active": []}
+        converted = scene_in_gimbal(scene, Calibration(), None)
+        self.assertEqual(converted["balls"], [])
+        self.assertEqual(converted["landmarks"], [
+            {"label": "Gimbal", "point": [0, 0, 0]}, {"label": "Camera", "point": [0, 0, 0]},
+        ])
 
     def test_target_sticks_then_reacquires_without_chasing_missing_target(self):
         tracker = TargetTracker(Settings(True, "test", lost_target_s=.20))

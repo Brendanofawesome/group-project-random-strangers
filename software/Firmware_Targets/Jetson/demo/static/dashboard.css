@@ -109,6 +109,8 @@ canvas:active { cursor: grabbing; }
 .ball-key::before { background: var(--accent); }
 .person-key::before { background: var(--blue); }
 .path-key::before { background: #ffd584; }
+.camera-key::before { background: #c9aeff; }
+.gimbal-key::before { background: #ffb29d; }
 .simulation-panel { margin-top: 18px; }
 @media (max-width: 830px) {
   .dashboard-grid { grid-template-columns: minmax(0, 1fr); }

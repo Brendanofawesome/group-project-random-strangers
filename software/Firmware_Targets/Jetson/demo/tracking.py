@@ -9,7 +9,7 @@ import numpy as np
 
 from ..software_predictor.projectileMotion import BallMeasurement, fit_recent_trajectory
 from .config import Calibration, PITCH_MAX, Settings, YAW_PERIOD
-from .vision import BALL, PERSON, Detection, Frame, Vec3
+from .vision import BALL, PERSON, Detection, Frame, Pose, Vec3
 
 MAX_TRACKS = 32
 MAX_SAMPLES = 30
@@ -34,6 +34,33 @@ def camera_in_base(calibration: Calibration) -> tuple[np.ndarray, np.ndarray]:
     # Column vectors. Roll about +Z, raise about +X, turn right about -Y.
     rotation = _rotation("y", -yaw) @ _rotation("x", pitch) @ _rotation("z", roll)
     return rotation, np.array((calibration.x, calibration.y, calibration.z))
+
+
+def scene_in_gimbal(scene: dict, calibration: Calibration, pose: Pose | None) -> dict:
+    """Express the rendered world-space scene in the calibrated gimbal base frame."""
+    camera_rotation, camera_offset = camera_in_base(calibration)
+    result = {
+        "balls": [], "people": [], "flights": [], "active": [],
+        "landmarks": [
+            {"label": "Gimbal", "point": [0.0, 0.0, 0.0]},
+            {"label": "Camera", "point": camera_offset.tolist()},
+        ],
+    }
+    if pose is None:
+        return result
+
+    # p_base = R_base_camera R_world_camera.T (p_world - t_world_camera) + t_base_camera.
+    world_rotation = camera_rotation @ pose.rotation.T
+    world_offset = camera_offset - world_rotation @ pose.translation
+
+    def transform(points) -> list[list[float]]:
+        values = np.asarray(points, dtype=float).reshape(-1, 3)
+        return (values @ world_rotation.T + world_offset).tolist()
+
+    for name in ("balls", "flights", "active"):
+        result[name] = [{**item, "points": transform(item["points"])} for item in scene[name]]
+    result["people"] = [{**item, "point": transform([item["point"]])[0]} for item in scene["people"]]
+    return result
 
 
 def shortest_angle(target: float, current: float) -> float:

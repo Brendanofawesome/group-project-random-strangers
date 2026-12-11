@@ -5,12 +5,13 @@ from threading import Event, Lock
 from time import monotonic, sleep
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from frozendict import frozendict
 
 from Jetson.I2C_Driver.I2C_Devices.address_map_grabber import address_map_grabber
 from Jetson.I2C_Driver.I2C_Handler import I2CResult, I2CTransaction, Jetson_I2C_Handler
+from Jetson.I2C_Driver.cp2112 import CP2112
 from Jetson.I2C_Driver.I2C_Devices.Jetson_Gimbal_Controller_Driver import GimbalAxis
 from Jetson.demo.config import Settings
 from Jetson.demo.runtime import AxisState
@@ -76,6 +77,70 @@ class ProbeBus:
 
     def close(self):
         self.closed = True
+
+
+class TransmitterRecoveryTest(unittest.TestCase):
+    def test_bus_success_cancels_timeout_and_sustained_failure_reopens_transport(self):
+        broken, replacement = Mock(), Mock()
+        broken.transfer.side_effect = [OSError("pitch failed"), b"\x01", OSError("bus failed")]
+        replacement.transfer.return_value = b"\x02"
+        factory = Mock(side_effect=[broken, replacement])
+        reset = Mock(return_value=True)
+        worker = Jetson_I2C_Handler(transport_factory=factory, reset_transmitter=reset,
+                                    i2c_transmitter_timeout=.15, max_backoff=.01)
+        self.addCleanup(worker.close)
+        worker.register_device("pitch", 0x55)
+        worker.register_device("yaw", 0x54)
+        worker.startDriverThread()
+
+        def read(address):
+            return worker.submit(lambda transfer: transfer(I2CTransaction(address, 1, readCount=1)))
+
+        with self.assertRaises(OSError):
+            read(0x55).result(.5)
+        self.assertEqual(read(0x54).result(.5), b"\x01")
+        sleep(.18)
+        reset.assert_not_called()
+        with self.assertRaises(OSError):
+            read(0x55).result(.5)
+        reset.assert_not_called()
+        deadline = monotonic() + 1
+        while not broken.close.called and monotonic() < deadline:
+            sleep(.01)
+        reset.assert_called_once_with()
+        broken.close.assert_called_once_with()
+        sleep(.02)
+        self.assertEqual(read(0x55).result(.5), b"\x02")
+        self.assertEqual(factory.call_count, 2)
+
+    def test_reset_targets_the_selected_bus_and_follows_renumbering(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapters = root / "bus/i2c/devices"
+            adapters.mkdir(parents=True)
+            dev = root / "dev"
+            dev.mkdir()
+
+            def add(hid, bus, node):
+                (hid / bus).mkdir(parents=True)
+                (hid / "hidraw" / node).mkdir(parents=True)
+                (hid / "driver").symlink_to(root / "cp2112")
+                (adapters / bus).symlink_to(hid / bus)
+                (dev / node).touch()
+
+            old_hid = root / "port-1" / "hid-1"
+            add(old_hid, "i2c-10", "hidraw2")
+            add(root / "port-2" / "hid-2", "i2c-11", "hidraw3")
+            bridge = CP2112(10, root, dev)
+            with patch("Jetson.I2C_Driver.cp2112.ioctl") as ioctl:
+                self.assertTrue(bridge.reset())
+                device, request, payload = ioctl.call_args.args
+                self.assertEqual((Path(device.name), request, payload),
+                                 (dev / "hidraw2", 0xC0024806, b"\x01\x01"))
+            with self.assertRaises(OSError):
+                bridge.bus_number()
+            add(old_hid.parent / "hid-3", "i2c-12", "hidraw4")
+            self.assertEqual(bridge.bus_number(), 12)
 
 
 class WorkerTest(unittest.TestCase):

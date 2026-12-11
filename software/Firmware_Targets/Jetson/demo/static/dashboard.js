@@ -248,6 +248,7 @@ function fillSetup(message) {
   sliders.pitch.max = message.pitch_max;
   sliders.yaw.max = message.yaw_period;
   previewPeriod = 1000 / message.display_fps;
+  byId("frame-rate").textContent = "Up to " + message.display_fps + " FPS";
   setupForm.querySelector("button").disabled = false;
   schedulePreview();
 }
@@ -275,7 +276,7 @@ function updateTelemetry(data) {
   const placeholder = byId("video-placeholder");
   if (!data.has_image && imageUrl) clearImage();
   placeholder.textContent = configured ? data.camera : "Choose a model and apply setup to start the camera.";
-  byId("world-status").textContent = (data.pose ? "ZED world coordinates." : "Waiting for a valid world pose.") +
+  byId("world-status").textContent = (data.pose ? "Gimbal origin · meters." : "Gimbal origin · meters. Waiting for world pose.") +
     " Drag to rotate · Shift + drag to pan · Scroll to zoom.";
   const warning = byId("hardware-warning");
   warning.hidden = !data.warning;
@@ -478,7 +479,7 @@ for (const axis of axes) {
   slider.addEventListener("change", () => { state.active = false; flushSlider(axis, true); });
 }
 
-const emptyScene = {balls: [], people: [], flights: [], active: []};
+const emptyScene = {balls: [], people: [], flights: [], active: [], landmarks: []};
 
 class Graph {
   constructor(canvas) {
@@ -564,14 +565,14 @@ class Graph {
   }
 
   project([x, y, z]) {
-    const depth = z + 4.7;
+    const depth = z;
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const right = cy*x + sy*depth;
     const ahead = -sy*x + cy*depth;
     const up = cp*y - sp*ahead;
-    const scale = Math.min(this.width / 11, this.height / 8.4) * this.zoom;
-    return [this.width * .51 + this.panX + right * scale, this.height * .52 + this.panY - up * scale];
+    const scale = Math.min(this.width / 13, this.height / 10) * this.zoom;
+    return [this.width * .38 + this.panX + right * scale, this.height * .68 + this.panY - up * scale];
   }
 
   path(points, color, width = 1, dash = [], opacity = 1) {
@@ -641,6 +642,21 @@ class Graph {
         ctx.fillStyle = "#d5e6e8";
         ctx.fillText(String(ball.id), x + 8, y - 6);
       }
+    }
+    for (const landmark of this.scene.landmarks) {
+      const [x, y] = this.project(landmark.point);
+      const isGimbal = landmark.label === "Gimbal";
+      const color = isGimbal ? "#ffb29d" : "#c9aeff";
+      if (isGimbal) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, 8, 0, 2 * Math.PI);
+        ctx.stroke();
+      }
+      this.point(landmark.point, color, isGimbal ? 2.5 : 4.5);
+      ctx.fillStyle = color;
+      ctx.fillText(isGimbal ? "Gimbal (origin)" : "Camera", x + 12, y + (isGimbal ? 21 : -12));
     }
   }
 }

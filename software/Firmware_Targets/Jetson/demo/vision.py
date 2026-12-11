@@ -11,19 +11,12 @@ from typing import Protocol
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-
 Vec3 = tuple[float, float, float]
 BALL = 1
 PERSON = 0
 COLORS = ("#65f0be", "#65c8ff", "#ffc77b", "#ecc0ff")
 TRAJECTORY_COLOR = "#ffd584"
 
-def _hex_to_bgr(hex_color: str) -> tuple[int, int, int]:
-    """Converts a '#RRGGBB' hex string to an OpenCV (B, G, R) tuple."""
-    
-    h = hex_color.lstrip("#")
-    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-    return (b, g, r)
 
 @dataclass(frozen=True, slots=True)
 class Intrinsics:
@@ -120,13 +113,11 @@ class ZedCamera:
     def grab(self, preview: bool, source: int) -> Frame | None:
         if not self.camera.grab():
             return None
-        
         received = monotonic()
         image_time = self.camera.image_timestamp_ns
         if self._first_image is None or image_time < self._first_image:
             self._first_image = image_time
             self._last_objects = None
-            
         objects, _ = self.camera.get_objects()
         object_time = self.camera.object_timestamp_ns or image_time
         matched = self.camera.objects_are_new and object_time == image_time and object_time != self._last_objects
@@ -134,7 +125,6 @@ class ZedCamera:
         if matched:
             self._last_objects = object_time
             boxes = {}
-            
             for item in self.camera.get_boxes():
                 points = np.asarray(item.bounding_box_2d, dtype=float)
                 if points.shape == (4, 2) and np.isfinite(points).all():
@@ -157,7 +147,6 @@ class ZedCamera:
             origin = finite_point(measured_pose.position)
             if abs(pose_time - image_time) <= 20_000_000 and rotation is not None and origin is not None:
                 pose = Pose(rotation, np.asarray(origin))
-        
         pixels = np.asarray(self.camera.get_image()).copy() if preview else None
         return Frame(image_time * 1e-9, received, source, self.intrinsics, pose,
                      tuple(detections), pixels, matched, self.camera.application_fps)
@@ -174,27 +163,21 @@ def encode_preview(frame: Frame, target_id: int | None,
         pixels = np.ascontiguousarray(frame.image)
         height, width = pixels.shape[:2]
         image = Image.frombytes("RGB", (width, height), pixels.tobytes(), "raw", "BGRX")
-    
     draw = ImageDraw.Draw(image)
     font = ImageFont.load_default()
-    
     for obj in frame.detections:
         if obj.label != BALL or obj.box is None:
-            continue #wat
-        
+            continue
         color = "#fff1ab" if obj.id == target_id else COLORS[obj.id % len(COLORS)]
-        
         left, top, right, bottom = obj.box
         draw.rectangle((left, top, right, bottom), outline=color, width=2)
         label = "Ball" if obj.id < 0 else f"Ball {obj.id}"
         if obj.id == target_id:
             label += "  TARGET"
-            
         label_x, label_y = max(1, left), max(1, top - 16)
         length = draw.textlength(label, font=font)
         draw.rounded_rectangle((label_x, label_y, label_x + length + 8, label_y + 14), radius=3, fill="#0c171d")
         draw.text((label_x + 4, label_y + 1), label, font=font, fill=color)
-    
     if frame.pose is not None:
         for ball_id, path in paths.items():
             if not any(item.id == ball_id and item.label == BALL for item in frame.detections):
@@ -203,7 +186,6 @@ def encode_preview(frame: Frame, target_id: int | None,
             for first, second in zip(pixels[::2], pixels[1::2]):
                 if first is not None and second is not None and all(abs(value) < 100_000 for value in (*first, *second)):
                     draw.line((first, second), fill=TRAJECTORY_COLOR, width=2)
-                    
     buffer = BytesIO()
     image.save(buffer, format="JPEG", quality=78)
     return buffer.getvalue()
