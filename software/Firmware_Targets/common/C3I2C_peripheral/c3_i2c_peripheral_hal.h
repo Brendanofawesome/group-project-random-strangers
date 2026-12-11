@@ -28,6 +28,16 @@ extern "C" {
 #include "stddef.h"
 #include "esp_err.h"
 
+// Maximum time without bus progress and maximum task-side wait, in milliseconds.
+#ifndef C3LOCAL_I2C_BUS_TIMEOUT_MS
+#define C3LOCAL_I2C_BUS_TIMEOUT_MS 50U
+#endif
+
+// Software timeout reasons in last_timeout_mask. Low bits are I2C interrupt bits.
+#define C3LOCAL_I2C_TIMEOUT_REQUEST (1UL << 29)
+#define C3LOCAL_I2C_TIMEOUT_SCL_LOW (1UL << 30)
+#define C3LOCAL_I2C_TIMEOUT_SDA_LOW (1UL << 31)
+
 typedef struct {
   uint32_t revision;
   uint32_t interrupts;
@@ -58,6 +68,8 @@ typedef struct {
   uint32_t last_timeout_mask;
   int8_t scl_level;
   int8_t sda_level;
+  uint32_t aborted_transfers;
+  bool isolated;
 } c3local_i2c_diagnostics_t;
 
 bool c3local_i2cGetDiagnostics(uint8_t num, c3local_i2c_diagnostics_t *out);
@@ -67,7 +79,10 @@ typedef void (*c3local_receive_cb_t)(uint8_t num, uint8_t *data, size_t len, boo
 esp_err_t c3local_i2cSlaveAttachCallbacks(uint8_t num, c3local_request_cb_t request_callback, c3local_receive_cb_t receive_callback, void *arg);
 
 esp_err_t c3local_i2cSlaveInit(uint8_t num, int sda, int scl, uint16_t slaveID, uint32_t frequency, size_t rx_len, size_t tx_len);
+// A teardown timeout can leave the pads isolated while a callback finishes.
 esp_err_t c3local_i2cSlaveDeinit(uint8_t num);
+// TX returns the number of bytes accepted within the time and buffer limits.
+// A timeout_ms of zero tries the mutex without waiting.
 size_t c3local_i2cSlaveWrite(uint8_t num, const uint8_t *buf, uint32_t len, uint32_t timeout_ms);
 
 #ifdef __cplusplus
