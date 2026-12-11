@@ -8,7 +8,7 @@ constexpr bool DEBUG = true;
 // Compilation Target
 enum class Axis { Pitch, Yaw };
 
-constexpr Axis TARGET = Axis::Yaw;
+constexpr Axis TARGET = Axis::Pitch;
 
 // Target Macros
 constexpr bool IS_PITCH = TARGET == Axis::Pitch;
@@ -41,8 +41,8 @@ constexpr float pitch_motion_deceleration = 10.0f; // rad/s^2
 #define SCL_PIN 5
 
 // I2C communication frequency
-#define I2C_FREQUENCY 50000 
-//i quartered this ! - EH
+#define I2C_FREQUENCY 100000 
+//i halved this ! - EH
 
 // SimpleFOCmini Pins
 #define PWM_A_PIN 10 //(IS_PITCH ? 21 : 20)
@@ -72,19 +72,19 @@ constexpr float yaw_P_angle_D = 1.0f;
 constexpr float yaw_PID_velocity_P = 10.0f;
 constexpr float yaw_PID_velocity_I = 100.0f;
 constexpr float yaw_PID_velocity_D = 0.0f;
-constexpr float yaw_LPF_angle = 0.015f; //yaw motor has a noisy sensor
+constexpr float yaw_LPF_angle = 0.02f; //yaw motor has a noisy sensor
 constexpr float yaw_LPF_velocity = 0.02f;
 constexpr float yaw_P_angle_output_ramp = 0.0f;
 
 // Tuning parameters for the Pitch motor
 constexpr float pitch_voltage_limit = 7.0f;
-constexpr float pitch_velocity_limit = 60.0f;
+constexpr float pitch_velocity_limit = 20.0f;
 constexpr float pitch_current_limit = 1.2f;
 constexpr float pitch_P_angle_P = 10.0f;
 constexpr float pitch_P_angle_I = 5.0f;
 constexpr float pitch_P_angle_D = 0.05f;
 constexpr float pitch_PID_velocity_P = 1.5f;
-constexpr float pitch_PID_velocity_I = 50.0f;
+constexpr float pitch_PID_velocity_I = 25.0f;
 constexpr float pitch_PID_velocity_D = 0.0f;
 constexpr float pitch_LPF_angle = 0.01f; 
 constexpr float pitch_LPF_velocity = 0.01f;

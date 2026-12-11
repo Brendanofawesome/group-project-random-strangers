@@ -15,7 +15,7 @@ constexpr float C_AMPLITUDE_MV = 405.9f;
 const int POLE_PAIRS = IS_PITCH ? 12 : 15;
 constexpr float SENSOR_DIRECTION = 1.0f;
 constexpr float ELECTRICAL_OFFSET = 0.0f;
-constexpr int ADC_SAMPLES = 4;
+constexpr int ADC_SAMPLES = 10;
 
 float angleDifference(float current, float previous) {
     // normalize the difference into [-pi, pi) with simpleFOC's built-in angle normalizer.
