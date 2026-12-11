@@ -63,7 +63,7 @@ bool initializeMotorControl(Sensor* sensor, Commander* commander) {
     // configuration parameters
     motor.voltage_limit = IS_PITCH ? pitch_voltage_limit : yaw_voltage_limit;
     motor.current_limit = IS_PITCH ? pitch_current_limit : yaw_current_limit;
-    motor.voltage_sensor_align = 6.0f;
+    motor.voltage_sensor_align = IS_PITCH ? pitch_voltage_limit : 3.0f;
     motor.current_limit = 1.25f;
 
     if(IS_PITCH){
@@ -136,8 +136,8 @@ bool initializeMotorControl(Sensor* sensor, Commander* commander) {
 // ======================================
 void updateMotorControl() {
     #ifdef useTrapezoidalPlanner
-        static uint8_t downsample_counter = 0;
-        if(downsample_counter++ == 10){
+        static uint8_t planner_downsample_counter = 0;
+        if(planner_downsample_counter++ == 10){
             float new_target = planner.run();
 
             //feedforward velocity
@@ -150,7 +150,7 @@ void updateMotorControl() {
                 motor.feed_forward_velocity = 0.0f;
             }
             
-            downsample_counter = 0;
+            planner_downsample_counter = 0;
             motor.target = new_target;
         }
     #endif
@@ -172,8 +172,8 @@ float getMotorCurrentAngle() {
 // ======================================
 void setMotorTargetAngle(const float& angle) {
     if(isfinite(angle)) {
-        motor.PID_velocity.reset();
-        motor.P_angle.reset();
+        //motor.PID_velocity.reset();
+        //motor.P_angle.reset();
         #ifdef useTrapezoidalPlanner
             planner.setTarget(angle);
         #else
