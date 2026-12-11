@@ -12,7 +12,7 @@ from typing import Any, Mapping
 from dotenv import dotenv_values
 
 DEMO_DIR = Path(__file__).resolve().parent
-PITCH_MAX = 4.18879
+PITCH_MAX = 2 * math.pi
 YAW_PERIOD = math.tau
 REGISTER_NAMES = ("READY", "CURRENT_ANGLE", "TARGET_ANGLE")
 SIM_MODEL = "Simulated scene"
