@@ -22,11 +22,24 @@
 **Dodgeball is a timeless game of skill and agility. We hope to fix that!**  
 With our turret, you no longer need any particular ability to:
  - aim and fire dodgeballs at targets
- - automatically defend against incoming dodgeballs using *hit-to-kill* 
+ - defend against incoming dodgeballs using *hit-to-kill* 
 
 # Proof-of-Concept Scope
 
+## Overall Goal
 Demonstrate a functional prototype capable of detecting, tracking, aiming at, and launching an interceptor toward a dodgeball target.
+
+## Current Functionality
+Demonstrate a working 2-axis gimbal system that can be controlled by a Jetson Orin Nano  
+Implement ball tracking and trajectory estimation  
+Implement flywheel motors and a solenoid loader for automatic launching*  
+**Although our launch system is built, the flywheel imbalance causes strong vibrations when spinning at high speed. Our solenoid arm is also too short to push the ball into the wheels. Therefore, the current launch system functions more as a demonstrator rather than a final product*
+
+## Missing Functionality
+Launch system that auto-fires and is powerful enough to hit a moving target several feet away  
+Ability to model the interceptor trajectory to plan where to fire for intercept  
+
+# Project Status
 
 ## Status Legend
 
@@ -38,14 +51,14 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
 ## 1. Mechanical System
 
 - 🚧 **Fully functional mechanical system**
-  - 🚧 Gimbal with control in both yaw and pitch axes
+  - ✅ Gimbal with control in both yaw and pitch axes
     - ✅ Virtual model
     - ✅ Physical model
-    - 🚧 Testing
+    - ✅ Testing
   - 🚧 Flywheel-based dodgeball launching system
     - ✅ Flywheel design
     - ✅ Launch-trigger design
-    - 🚧 Testing
+    - ❌ Testing
 
 ## 2. Electrical System
 
@@ -64,7 +77,7 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
   - ✅ I2C Drivers for Launch Controller
   - ✅ I2C Driver for Gimbal Controllers
   - ✅ Motor parameters persist across resets
-  - ❌ Web-server control interface
+  - ✅ Web-server control interface
 
 ## 4. Targeting and Firing System
 
@@ -79,12 +92,12 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
 
 ## 5. System Integration
 
-- 🚧 End-to-end operation from target detection to firing
+- ❌ End-to-end operation from target detection to firing
 - ✅ Communication between the Jetson and all motor controllers
 - ❌ Emergency-stop functionality
-- 🚧 Startup, shutdown, and fault-recovery behavior
-- 🚧 Repeatable firing accuracy testing
-- 🚧 System performance and latency measurements
+- ✅ Startup, shutdown, and fault-recovery behavior
+- ❌ Repeatable firing accuracy testing
+- ❌ System performance and latency measurements
     
 
 ---
@@ -109,12 +122,30 @@ Demonstrate a functional prototype capable of detecting, tracking, aiming at, an
 | Gimbal position control | Low-level control | Hall-Effect Angle Sensing and SimpleFOC | Pitch Motor Controllers (2×ESP32) |
 | Flywheel speed control | Movement | ESC Feedback Control | Flywheel Controller (ESP32) |
 
-## Getting Started  
- **TODO** Add a tutorial to getting all the parts working :)  
+## System Architecture Diagram
+<img width="100%" alt="Dodgeball Defense Machine System Architecture drawio (3)" src="https://github.com/user-attachments/assets/5baeaf5e-4709-4545-beaf-d42d407f0178" />
+
+# Getting Started  
+ 
+## Mechanical 
+Please examine the [SolidWorks assembly](/hardware/3D%20Models/Turret.SLDASM)  
+Fabricate the wood parts and 3D print all the 3D-printed parts.  
+You will need a metric machine screw set and a brass threaded insert set.  
+
+## Electrical   
+Connect microcontrollers to peripherals and update the code to fit your pin assignments.  
+You will probably need a slip ring to pass wires through the yaw axis. There is room for a slip ring in the pitch axis, but our team did not use one.  
+Pick a motor power supply that is low enough to keep your motors and motor drivers happy.  
+
+## Software  
+all our code is located Within [software/Firmware_Targets](/software/Firmware_Targets/)  
+The Gimbal controller code needs to be configured to compile for the correct axis each time you flash. The settings are in config.h  
+The Flywheel controller code may require a different DSHOT library if you are not using the ESP32C3 microcontroller  
+The main Jetson applictaion is located in [Jetson/demo](software/Firmware_Targets/Jetson/demo/). There you will find a README.md for instructions.  
 
 ---
 
-## License
+# License
 
 This project is licensed under the [LGPLv3 License](www.gnu.org/licenses/lgpl-3.0.en.htm) - see the [LICENSE](LICENSE.md) file for details.
 
