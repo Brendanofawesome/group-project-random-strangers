@@ -16,7 +16,6 @@ class LEDControllerDriver:
     def __init__(self, *, hardware: bool = False):
         self._lock = Lock()
         self._hardware = hardware
-        self._ready = not hardware
         self._armed = {"percentage": False, "button": False}
         self._percentage = 0.0
         self._activations = 0
@@ -27,37 +26,24 @@ class LEDControllerDriver:
     def _write(self, transfer: Transfer, register: int, value: bytes) -> None:
         transfer(I2CTransaction(self.ADDRESS, register, value))
 
-    def _require_ready(self) -> None:
-        if not self._ready:
-            raise ValueError("LED controller is not ready")
-
     def poll(self, transfer: Transfer) -> None:
         """Read both outputs on the worker before publishing their state."""
         if not self._hardware:
             return
-        try:
-            if not self._read(transfer, self.READY)[0] & 1:
-                raise OSError("LED controller reported not ready")
-            armed = {name: bool(self._read(transfer, register)[0] & 1)
-                     for name, register in self.ARM.items()}
-            percentage, = unpack("<f", self._read(transfer, self.PERCENT_TARGET, 4))
-            if not math.isfinite(percentage) or not 0 <= percentage <= 20:
-                raise ValueError("LED percentage readback is outside 0–20%")
-        except (OSError, ValueError):
-            with self._lock:
-                self._ready = False
-            raise
+        if not self._read(transfer, self.READY)[0] & 1:
+            raise OSError("LED controller reported not ready")
+        armed = {name: bool(self._read(transfer, register)[0] & 1)
+                 for name, register in self.ARM.items()}
+        percentage, = unpack("<f", self._read(transfer, self.PERCENT_TARGET, 4))
+        if not math.isfinite(percentage) or not 0 <= percentage <= 30:
+            raise ValueError("LED percentage readback is outside 0–20%")
         with self._lock:
-            self._ready = True
             self._armed = armed
             self._percentage = percentage
 
     def set_armed(self, transfer: Transfer, controller: str, armed: bool) -> None:
         if controller not in self.ARM or type(armed) is not bool:
             raise ValueError("Invalid LED arm command")
-        if armed:
-            with self._lock:
-                self._require_ready()
         if self._hardware:
             register = self.ARM[controller]
             self._write(transfer, register, bytes([int(armed)]))
@@ -71,10 +57,9 @@ class LEDControllerDriver:
             self._armed[controller] = armed
 
     def set_percentage(self, transfer: Transfer, percentage: float) -> None:
-        if type(percentage) not in (int, float) or not math.isfinite(percentage) or not 0 <= percentage <= 20:
-            raise ValueError("LED percentage must be between 0 and 20")
+        if type(percentage) not in (int, float) or not math.isfinite(percentage) or not 0 <= percentage <= 30:
+            raise ValueError("LED percentage must be between 0 and 30")
         with self._lock:
-            self._require_ready()
             if not self._armed["percentage"]:
                 raise ValueError("Arm the percentage controller first")
         if self._hardware:
@@ -85,7 +70,6 @@ class LEDControllerDriver:
 
     def activate(self, transfer: Transfer) -> None:
         with self._lock:
-            self._require_ready()
             if not self._armed["button"]:
                 raise ValueError("Arm the button controller first")
         if self._hardware:

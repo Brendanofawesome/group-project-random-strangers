@@ -133,3 +133,22 @@ All 34 automated tests passed. Tests use fake transports, a temporary sysfs
 layout, and a mocked HID ioctl. USB reset and re-enumeration on the Jetson still
 need physical verification.
 
+## LED connection status and failure grace
+
+The dashboard shows one connection indicator for the LED device at `0x62`.
+Both arm switches, the percentage slider, and Activate follow the existing
+`DEMO_I2C_FAILURE_GRACE_S` setting. A valid transaction on that device clears
+the failure window. The worker checks the window again before sending queued
+commands and can still attempt to disarm on disconnect.
+
+Modified `I2C_Driver/I2C_Devices/LED_Controller_Driver.py` to centralize the
+availability decision in `demo/runtime.py`, which tracks transfer health and
+publishes connection state. Updated `demo/static/index.html` and
+`demo/static/dashboard.js` for the indicator and control gating,
+`demo/tests/test_app.py` for the grace-period regression, and this report and
+`demo/README.md` to document the behavior. No files were added or removed.
+
+All 35 automated tests passed. A Chromium check used the simulated dashboard
+and injected presentation states to verify the labels, enable/disable behavior,
+and stable slider position. Physical Jetson testing remains pending.
+

@@ -107,6 +107,7 @@ function clearImage() {
 function disableLedControls() {
   clearTimeout(ledSliderTimer);
   ledSliderPending = null;
+  status(byId("led-status"), "Waiting");
   for (const arm of Object.values(ledArms)) {
     arm.disabled = true;
     arm.checked = false;
@@ -304,21 +305,27 @@ function updateTelemetry(data) {
     }
   }
   graph.update(data.scene, data.target);
-  updateLedControls(data.leds);
+  updateLedControls(data.leds, data.led_connection);
   byId("hardware-ok").hidden = [...byId("hardware-errors").querySelectorAll(".message")].some(error => !error.hidden);
 }
 
-function updateLedControls(controllers) {
+function updateLedControls(controllers, connection) {
+  const connectionLabel = connection.connected ? "Connected" : connection.waiting ? "Waiting" :
+    connection.controls_enabled ? "Offline · retrying" : "Offline";
+  status(byId("led-status"), connectionLabel, connection.connected ? "ok" : connection.waiting ? "" : "issue");
+  const connectionError = byId("led-connection-error");
+  connectionError.hidden = !connection.error;
+  connectionError.textContent = connection.error ? "LED controller · " + connection.error : "";
   for (const [name, state] of Object.entries(controllers)) {
     ledArms[name].checked = state.armed;
-    ledArms[name].disabled = state.arm_pending;
+    ledArms[name].disabled = !connection.controls_enabled || state.arm_pending;
     byId("led-" + name + "-status").textContent = state.pending ? "Updating" : state.armed ? "Armed" : "Disarmed";
     const error = byId("led-" + name + "-error");
     error.textContent = state.error ? (name === "percentage" ? "Percentage LED" : "Button LED") + " · " + state.error : "";
     error.hidden = !state.error;
   }
   const percentage = controllers.percentage;
-  ledPercentage.disabled = !percentage.armed || percentage.arm_pending;
+  ledPercentage.disabled = !connection.controls_enabled || !percentage.armed || percentage.arm_pending;
   if (ledPercentage.disabled) {
     clearTimeout(ledSliderTimer);
     ledSliderPending = null;
@@ -327,7 +334,7 @@ function updateLedControls(controllers) {
     ledPercentage.value = percentage.percentage;
     byId("led-percentage-value").value = percentage.percentage.toFixed(1) + "%";
   }
-  ledActivate.disabled = !controllers.button.armed || controllers.button.pending;
+  ledActivate.disabled = !connection.controls_enabled || !controllers.button.armed || controllers.button.pending;
   byId("led-activations").value = "Actions sent · " + controllers.button.activations;
 }
 

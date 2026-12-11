@@ -73,6 +73,30 @@ class AxisState:
                 "target": self.target, "error": self.write_error or self.error, "busy": self.reconcile}
 
 
+@dataclass(slots=True)
+class LEDConnection:
+    initialized: bool
+    failure_since: float | None = None
+    error: str | None = None
+
+    def failed(self, now: float, error: Exception) -> None:
+        if self.failure_since is None:
+            self.failure_since = now
+        self.error = str(error)
+
+    def succeeded(self) -> None:
+        self.failure_since = None
+        self.error = None
+
+    def controllable(self, now: float, grace_s: float) -> bool:
+        return self.initialized and (self.failure_since is None or now - self.failure_since < grace_s)
+
+    def snapshot(self, now: float, grace_s: float) -> dict:
+        return {"connected": self.initialized and self.failure_since is None,
+                "waiting": not self.initialized and self.failure_since is None,
+                "controls_enabled": self.controllable(now, grace_s), "error": self.error}
+
+
 class Demo:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -101,7 +125,7 @@ class Demo:
         )
         self.axes: dict[str, AxisState] = {}
         self.led_driver = LEDControllerDriver(hardware=not settings.testing)
-        self.led_read_error: str | None = None
+        self.led_connection = LEDConnection(initialized=settings.testing)
         self.led_epochs = {"percentage": 0, "button": 0}
         self.led_pending: dict[tuple[str, str], Future] = {}
         self.led_errors: dict[str, str | None] = {"percentage": None, "button": None}
@@ -252,6 +276,8 @@ class Demo:
                 raise ValueError("Connect to the dashboard to control LEDs")
             if controller not in self.led_epochs:
                 raise ValueError("Unknown LED controller")
+            if not self.led_connection.controllable(monotonic(), self.settings.i2c_failure_grace_s):
+                raise ValueError("LED controller is offline or waiting for its first readback")
             arm = self.led_pending.get((controller, "arm"))
             if arm is not None and not arm.done():
                 raise ValueError("Wait for the LED arm switch to finish updating")
@@ -262,8 +288,8 @@ class Demo:
                 if not self.led_driver.snapshot()[controller]["armed"]:
                     raise ValueError("Arm this LED controller first")
                 if controller == "percentage" and operation == "percentage":
-                    if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 20:
-                        raise ValueError("LED percentage must be between 0 and 20")
+                    if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 30:
+                        raise ValueError("LED percentage must be between 0 and 30")
                 elif controller == "button" and operation == "activate":
                     pending = self.led_pending.get((controller, operation))
                     if pending is not None and not pending.done():
@@ -285,8 +311,13 @@ class Demo:
             with self.lock:
                 if epoch != self.led_epochs[controller]:
                     return
-                if not self.connected and not (operation == "arm" and value is False):
-                    return
+                disconnect_disarm = not self.connected and operation == "arm" and value is False
+                if not disconnect_disarm:
+                    if not self.connected:
+                        return
+                    if not self.led_connection.controllable(monotonic(), self.settings.i2c_failure_grace_s):
+                        raise ValueError("LED controller went offline before the command ran")
+            transfer = self._led_transfer(transfer)
             if operation == "arm":
                 self.led_driver.set_armed(transfer, controller, value)
             elif operation == "percentage":
@@ -319,18 +350,35 @@ class Demo:
             arm = self.led_pending.get((name, "arm"))
             state["arm_pending"] = arm is not None and not arm.done()
             state["pending"] = any(key[0] == name and not request.done() for key, request in self.led_pending.items())
-            state["error"] = self.led_errors[name] or self.led_read_error
+            state["error"] = self.led_errors[name]
         return controllers
+
+    def _led_transfer(self, transfer: Transfer) -> Transfer:
+        def observed(transaction: I2CTransaction) -> bytes:
+            try:
+                response = transfer(transaction)
+                if transaction.registerAddress == self.led_driver.READY and not response[0] & 1:
+                    raise OSError("LED controller reported not ready")
+            except OSError as error:
+                with self.lock:
+                    self.led_connection.failed(monotonic(), error)
+                raise
+            with self.lock:
+                self.led_connection.succeeded()
+            return response
+
+        return observed
 
     def _poll_led(self, transfer: Transfer) -> None:
         try:
-            self.led_driver.poll(transfer)
+            self.led_driver.poll(self._led_transfer(transfer))
         except (OSError, ValueError) as error:
             with self.lock:
-                self.led_read_error = f"LED readback: {error}"
+                self.led_connection.failed(monotonic(), error)
             raise
         with self.lock:
-            self.led_read_error = None
+            self.led_connection.initialized = True
+            self.led_connection.succeeded()
 
     def change_mode(self, mode: str) -> None:
         if mode not in ("manual", "automatic"):
@@ -678,6 +726,7 @@ class Demo:
                                "controls_enabled": False, "error": self.configuration_error} for name in AXES},
                 "warning": self.configuration_error or self.bus.health(self.settings.blocked_s),
                 "leds": self._led_snapshot(),
+                "led_connection": self.led_connection.snapshot(now, self.settings.i2c_failure_grace_s),
                 "fps": {"camera": self.camera_fps if now - self.camera_fps_received <= 1 else None},
                 "scene": scene_in_gimbal(self.scene, self.calibration, self.scene_pose),
                 "image_sequence": self.image_sequence,

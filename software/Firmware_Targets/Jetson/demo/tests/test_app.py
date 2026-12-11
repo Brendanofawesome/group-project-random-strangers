@@ -1,6 +1,7 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, replace
 from pathlib import Path
+from struct import pack
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic, sleep
@@ -292,6 +293,77 @@ class AppTest(unittest.TestCase):
                 state = self.until(socket, lambda status, _: status["leds"]["button"]["error"] is not None)
                 self.assertIn("Injected LED timeout", state["leds"]["button"]["error"])
                 self.assertEqual(action.call_count, 1)
+
+    def test_led_connection_grace_covers_both_outputs_and_expires_at_dispatch(self):
+        demo = Demo(replace(self.settings, testing=False, i2c_failure_grace_s=2))
+        demo.connected = True
+        transactions = []
+        queue = []
+        registers = {0x00: b"\x01", 0x10: b"\x01", 0x11: pack("<f", 5), 0x1D: b"\x01"}
+
+        def transfer(transaction):
+            transactions.append(transaction.registerAddress)
+            if transaction.readCount:
+                return registers[transaction.registerAddress]
+            return b""
+
+        def disconnected(transaction):
+            transactions.append(transaction.registerAddress)
+            raise OSError("injected LED bus failure")
+
+        def submit(callback, **_options):
+            future = Future()
+            queue.append((callback, future))
+            return future
+
+        def run_next(transport):
+            callback, future = queue.pop(0)
+            future.set_running_or_notify_cancel()
+            try:
+                future.set_result(callback(transport))
+            except Exception as error:
+                future.set_exception(error)
+            return future
+
+        def status():
+            return demo.preview()[0]["led_connection"]
+
+        with patch.object(demo.bus, "submit", side_effect=submit), \
+             patch("Jetson.demo.runtime.monotonic", return_value=100) as clock:
+            self.assertTrue(status()["waiting"])
+            with self.assertRaisesRegex(ValueError, "first readback"):
+                demo.control_led("percentage", "arm", True)
+            demo._poll_led(transfer)
+            self.assertTrue(status()["connected"])
+
+            demo.control_led("button", "activate")
+            with self.assertRaises(OSError):
+                run_next(disconnected).result()
+            self.assertFalse(status()["connected"])
+            self.assertTrue(status()["controls_enabled"])
+            clock.return_value = 101.9
+            demo.control_led("percentage", "percentage", 8)
+            run_next(transfer).result()
+            self.assertTrue(status()["connected"])
+            self.assertEqual(transactions.count(0x1E), 1)
+
+            clock.return_value = 102
+            with self.assertRaises(OSError):
+                demo._poll_led(disconnected)
+            clock.return_value = 103.9
+            with self.assertRaises(OSError):
+                demo._poll_led(disconnected)
+            demo.control_led("button", "activate")
+            clock.return_value = 104
+            self.assertFalse(status()["controls_enabled"])
+            with self.assertRaisesRegex(ValueError, "offline"):
+                run_next(transfer).result()
+            with self.assertRaisesRegex(ValueError, "offline"):
+                demo.control_led("percentage", "percentage", 8)
+            self.assertEqual(transactions.count(0x1E), 1)
+            demo._poll_led(transfer)
+            self.assertTrue(status()["connected"])
+            self.assertTrue(status()["controls_enabled"])
 
     def test_shared_camera_fps_preserves_the_source_value_and_clears_on_stop(self):
         self.assertEqual(self.login().status_code, 200)
