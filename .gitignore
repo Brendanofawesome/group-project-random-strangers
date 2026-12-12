@@ -469,6 +469,8 @@ data/labels/
 # Exclude pre-trained and locally trained weights
 *.pt
 *.onnx
+# needed for the demo
+!software/Firmware_Targets/Jetson/demo/models/best.onnx 
 *.engine
 *.pb
 *.tflite

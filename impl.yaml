@@ -1,29 +1,68 @@
 project_name: "Ball Tracking and Interception System"
 project_type: "hybrid"
 
-impl_claim: "Given a stream of 3D ball measurements, the system estimates the ball's position and velocity with a gravity-aware Kalman filter and computes a reachable interception point, launch direction, yaw, and pitch."
+impl_claim: >-
+  Given access to a ZED 2i camera and a 2-axis gimbal system over I2C,
+  provide manual gimbal control, automatic ball tracking, and estimated
+  trajectories for balls detected in projectile motion. The demo application
+  uses hardware stubs and simulated video so it can be tested without hardware.
 
 languages: ["python", "c++"]
-hardware_required: true
+# Hardware is not required for the simulated demo or firmware compilation.
+hardware_required: false
+hardware_requirements:
+  simulated_demo: "No camera or controllers required."
+  physical_operation: "Requires a ZED 2i camera and a compatible two-axis gimbal and controllers."
 
+# Run setup and build commands from the repository root. Requires Arduino CLI,
+# Python, pip, and network access. Python commands use a subshell so their
+# working directory does not affect subsequent commands.
 setup:
-  - "pip install numpy"
+  - "arduino-cli core update-index --additional-urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json"
+  - "arduino-cli core install esp32:esp32 --additional-urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json"
+  - "arduino-cli lib update-index"
+  - 'arduino-cli lib install "Simple FOC"'
+  - "arduino-cli lib install SimpleFOCDrivers"
+  - "(cd software/Firmware_Targets && python -m pip install -r Jetson/demo/requirements-test.txt)"
+  - "(cd software/Firmware_Targets && if [ ! -e Jetson/demo/.env ]; then cp Jetson/demo/.env.example Jetson/demo/.env; fi)"
 
-build: []
+build:
+  - name: "Gimbal Controller (ESP32-C3)"
+    target: "esp32:esp32:esp32c3"
+    source: "software/Firmware_Targets/Gimbal_Controller"
+    command: "arduino-cli compile --fqbn esp32:esp32:esp32c3 software/Firmware_Targets/Gimbal_Controller"
+    configuration:
+      file: "software/Firmware_Targets/Gimbal_Controller/config.h"
+      option: "TARGET"
+      values:
+        - "Axis::Pitch"
+        - "Axis::Yaw"
+      default: "Axis::Pitch"
+      description: >-
+        This command builds the currently selected TARGET only. To build both
+        variants, set TARGET to Axis::Pitch, compile and save the output, then
+        set TARGET to Axis::Yaw and compile again. Flash each corresponding
+        ESP32-C3 controller with its matching build.
+  - name: "Launch Controller (ESP32-C3)"
+    target: "esp32:esp32:esp32c3"
+    source: "software/Firmware_Targets/Launch_Controller"
+    command: "arduino-cli compile --fqbn esp32:esp32:esp32c3 software/Firmware_Targets/Launch_Controller"
 
 test:
-  - "python software/Firmware_Targets/Jetson/software_predictor/mock_demo.py"
+  - "(cd software/Firmware_Targets && python -m unittest discover -s Jetson/demo/tests -v)"
 
 run:
-  - "python software/Firmware_Targets/Jetson/software_predictor/screencapGrabber.py --onnx software/best.onnx"
-
-mock_mode:
-  available: true
-  commands:
-    - "python software/Firmware_Targets/Jetson/software_predictor/mock_demo.py"
+  - name: "Jetson web demo with simulated camera and controllers"
+    working_directory: "software/Firmware_Targets"
+    command: "python -m Jetson.demo.app --testing"
 
 demo:
-  video: ""
-  screenshots: []
-
-notes: "Live operation requires a ZED stereo camera, ZED SDK, trained YOLO model, and project hardware. The live screencapGrabber.py path acquires camera frames and 3D measurements. Mock mode does not require a camera: it generates a known ballistic 3D trajectory and passes those measurements through the actual BallKalman filtering and interception code in projectileMotion.py."
+  description: >-
+    The Jetson web demo in software/Firmware_Targets/Jetson/demo supports
+    mock operation with --testing. Set DEMO_PASSWORD in Jetson/demo/.env
+    before starting it. The separate Jetson_Test_Control_Panel preview uses
+    --demo.
+  mock_mode:
+    available: true
+    working_directory: "software/Firmware_Targets"
+    command: "python -m Jetson.demo.app --testing"

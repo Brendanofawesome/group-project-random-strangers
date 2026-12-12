@@ -3,4 +3,3 @@
 __pycache__/
 *.py[cod]
 /demo/data/
-/demo/models/*.onnx
